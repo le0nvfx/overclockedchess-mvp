@@ -4,6 +4,8 @@ const BOARD_START_X = 320;
 const BOARD_START_Y = 132;
 const TILE_SIZE = 56;
 
+const POWERUP_TYPES = ["extra_move", "shield", "break_shield", "move_twice"];
+
 const stage = document.getElementById("stage");
 let effortLevel = 2;
 let activeKeyHandler = null;
@@ -61,6 +63,7 @@ class Piece {
     this.type = type;
     this.color = color;
     this.hasMoved = false;
+    this.hasShield = false;
   }
 
   getImagePath() {
@@ -75,8 +78,11 @@ class ChessGame {
 
   reset() {
     this.board = Array.from({ length: 8 }, () => Array(8).fill(null));
-    const backRowPieceTypes = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
+    this.boardPowerUps = Array.from({ length: 8 }, () => Array(8).fill(null));
+    this.whitePowerUps = [];
+    this.blackPowerUps = [];
 
+    const backRowPieceTypes = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
     for (let column = 0; column < 8; column++) {
       this.board[0][column] = new Piece(backRowPieceTypes[column], "black");
       this.board[1][column] = new Piece("pawn", "black");
@@ -92,6 +98,13 @@ class ChessGame {
     this.waitingForPromotion = false;
     this.promotionRow = -1;
     this.promotionColumn = -1;
+
+    this.extraMoveActive = false;
+    this.moveTwiceActive = false;
+    this.moveTwicePieceRow = -1;
+    this.moveTwicePieceColumn = -1;
+    this.breakShieldActive = false;
+    this.turnsUntilNextPowerUp = 1 + Math.floor(Math.random() * 3);
   }
 
   opposite(color) {
@@ -100,6 +113,22 @@ class ChessGame {
 
   isInside(row, column) {
     return row >= 0 && row < 8 && column >= 0 && column < 8;
+  }
+
+  findKing(color) {
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const piece = this.board[row][column];
+        if (piece && piece.type === "king" && piece.color === color) {
+          return piece;
+        }
+      }
+    }
+    return null;
+  }
+
+  getPowerUps(color) {
+    return color === "white" ? this.whitePowerUps : this.blackPowerUps;
   }
 
   isPathClear(fromRow, fromColumn, toRow, toColumn) {
@@ -118,7 +147,7 @@ class ChessGame {
     return true;
   }
 
-  canReach(fromRow, fromColumn, toRow, toColumn) {
+  canReach(fromRow, fromColumn, toRow, toColumn, allowExtraPawnStep) {
     const piece = this.board[fromRow][fromColumn];
     if (!piece || (fromRow === toRow && fromColumn === toColumn)) {
       return false;
@@ -139,14 +168,17 @@ class ChessGame {
       const pawnStartRow = piece.color === "white" ? 6 : 1;
 
       if (columnDifference === 0 && targetPiece === null) {
-        if (rowDifference === forwardDirection) {
-          return true;
+        let maxSteps = fromRow === pawnStartRow ? 2 : 1;
+        if (allowExtraPawnStep) {
+          maxSteps += 1;
         }
-        if (
-          fromRow === pawnStartRow &&
-          rowDifference === 2 * forwardDirection &&
-          this.board[fromRow + forwardDirection][fromColumn] === null
-        ) {
+        const forwardSteps = rowDifference * forwardDirection;
+        if (forwardSteps >= 1 && forwardSteps <= maxSteps) {
+          for (let step = 1; step <= forwardSteps; step++) {
+            if (this.board[fromRow + step * forwardDirection][fromColumn] !== null) {
+              return false;
+            }
+          }
           return true;
         }
       }
@@ -234,7 +266,7 @@ class ChessGame {
           if (row + forwardDirection === targetRow && Math.abs(column - targetColumn) === 1) {
             return true;
           }
-        } else if (this.canReach(row, column, targetRow, targetColumn)) {
+        } else if (this.canReach(row, column, targetRow, targetColumn, false)) {
           return true;
         }
       }
@@ -263,11 +295,27 @@ class ChessGame {
     if (!piece || piece.color !== this.currentTurn) {
       return false;
     }
-    if (!this.canReach(fromRow, fromColumn, toRow, toColumn) && !this.canCastle(fromRow, fromColumn, toRow, toColumn)) {
+    if (this.moveTwicePieceRow !== -1 && (fromRow !== this.moveTwicePieceRow || fromColumn !== this.moveTwicePieceColumn)) {
+      return false;
+    }
+    if (!this.canReach(fromRow, fromColumn, toRow, toColumn, this.extraMoveActive) && !this.canCastle(fromRow, fromColumn, toRow, toColumn)) {
       return false;
     }
 
     const targetPiece = this.board[toRow][toColumn];
+    if (targetPiece && targetPiece.type === "king" && (!targetPiece.hasShield || this.breakShieldActive)) {
+      return true;
+    }
+
+    const ownKing = this.findKing(this.currentTurn);
+    if (ownKing && ownKing.hasShield) {
+      return true;
+    }
+
+    if (targetPiece && targetPiece.hasShield && !this.breakShieldActive) {
+      return !this.isKingInCheck(this.currentTurn);
+    }
+
     const isEnPassant =
       piece.type === "pawn" &&
       targetPiece === null &&
@@ -329,6 +377,19 @@ class ChessGame {
     const movingPiece = this.board[fromRow][fromColumn];
     const targetPiece = this.board[toRow][toColumn];
 
+    if (targetPiece && targetPiece.hasShield) {
+      if (this.breakShieldActive) {
+        targetPiece.hasShield = false;
+        this.breakShieldActive = false;
+      } else {
+        targetPiece.hasShield = false;
+        this.enPassantTargetRow = -1;
+        this.enPassantTargetColumn = -1;
+        this.completeStep(fromRow, fromColumn);
+        return true;
+      }
+    }
+
     if (
       movingPiece.type === "pawn" &&
       targetPiece === null &&
@@ -351,12 +412,21 @@ class ChessGame {
     this.board[fromRow][fromColumn] = null;
     movingPiece.hasMoved = true;
 
+    if (movingPiece.type === "pawn" && this.extraMoveActive) {
+      this.extraMoveActive = false;
+    }
+
     if (movingPiece.type === "pawn" && Math.abs(toRow - fromRow) === 2 && fromColumn === toColumn) {
       this.enPassantTargetRow = (fromRow + toRow) / 2;
       this.enPassantTargetColumn = fromColumn;
     } else {
       this.enPassantTargetRow = -1;
       this.enPassantTargetColumn = -1;
+    }
+
+    if (this.boardPowerUps[toRow][toColumn] !== null) {
+      this.collectPowerUp(this.boardPowerUps[toRow][toColumn]);
+      this.boardPowerUps[toRow][toColumn] = null;
     }
 
     if (targetPiece && targetPiece.type === "king") {
@@ -372,7 +442,7 @@ class ChessGame {
       return true;
     }
 
-    this.finishTurn();
+    this.completeStep(toRow, toColumn);
     return true;
   }
 
@@ -380,19 +450,118 @@ class ChessGame {
     if (!this.waitingForPromotion) {
       return;
     }
-    this.board[this.promotionRow][this.promotionColumn].type = newPieceType;
+    const row = this.promotionRow;
+    const column = this.promotionColumn;
+    this.board[row][column].type = newPieceType;
     this.waitingForPromotion = false;
     this.promotionRow = -1;
     this.promotionColumn = -1;
+    this.completeStep(row, column);
+  }
+
+  activatePowerUp(index) {
+    if (this.gameOver || this.waitingForPromotion) {
+      return false;
+    }
+    const list = this.getPowerUps(this.currentTurn);
+    if (index < 0 || index >= list.length) {
+      return false;
+    }
+    const type = list[index];
+
+    if (type === "extra_move") {
+      if (this.extraMoveActive) return false;
+      this.extraMoveActive = true;
+      list.splice(index, 1);
+      return true;
+    }
+    if (type === "move_twice") {
+      if (this.moveTwiceActive) return false;
+      this.moveTwiceActive = true;
+      this.moveTwicePieceRow = -1;
+      this.moveTwicePieceColumn = -1;
+      list.splice(index, 1);
+      return true;
+    }
+    if (type === "shield") {
+      const ownKing = this.findKing(this.currentTurn);
+      if (!ownKing || ownKing.hasShield) return false;
+      ownKing.hasShield = true;
+      list.splice(index, 1);
+      return true;
+    }
+    if (type === "break_shield") {
+      if (this.breakShieldActive) return false;
+      this.breakShieldActive = true;
+      list.splice(index, 1);
+      return true;
+    }
+    return false;
+  }
+
+  collectPowerUp(type) {
+    if (type === "shield") {
+      const ownKing = this.findKing(this.currentTurn);
+      if (ownKing && !ownKing.hasShield) {
+        ownKing.hasShield = true;
+        return;
+      }
+    }
+    const list = this.getPowerUps(this.currentTurn);
+    if (list.length < 4) {
+      list.push(type);
+    }
+  }
+
+  completeStep(movedRow, movedColumn) {
+    if (this.moveTwiceActive && this.moveTwicePieceRow === -1) {
+      this.moveTwicePieceRow = movedRow;
+      this.moveTwicePieceColumn = movedColumn;
+      if (this.getLegalMoves(movedRow, movedColumn).length > 0) {
+        return;
+      }
+    }
+
+    this.moveTwiceActive = false;
+    this.moveTwicePieceRow = -1;
+    this.moveTwicePieceColumn = -1;
     this.finishTurn();
   }
 
   finishTurn() {
+    this.extraMoveActive = false;
+    this.breakShieldActive = false;
     this.currentTurn = this.opposite(this.currentTurn);
+
+    this.turnsUntilNextPowerUp--;
+    if (this.turnsUntilNextPowerUp <= 0) {
+      this.spawnRandomPowerUp();
+      this.turnsUntilNextPowerUp = 1 + Math.floor(Math.random() * 3);
+    }
+
     if (!this.hasLegalMoves(this.currentTurn)) {
       this.gameOver = true;
       this.winner = this.isKingInCheck(this.currentTurn) ? this.opposite(this.currentTurn) : "draw";
     }
+  }
+
+  spawnRandomPowerUp() {
+    let activeCount = 0;
+    const emptySquares = [];
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        if (this.boardPowerUps[row][column] !== null) {
+          activeCount++;
+        } else if (this.board[row][column] === null) {
+          emptySquares.push([row, column]);
+        }
+      }
+    }
+    if (activeCount >= 3 || emptySquares.length === 0) {
+      return;
+    }
+    const [row, column] = emptySquares[Math.floor(Math.random() * emptySquares.length)];
+    this.boardPowerUps[row][column] = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
   }
 }
 
@@ -425,7 +594,7 @@ function showSelectorScreen() {
   clearEndScreenTimeout();
   setKeyHandler(null);
   stage.innerHTML = "";
-  stage.appendChild(createBackground("selector_screen/selector_screen.png?v=4"));
+  stage.appendChild(createBackground("selector_screen/selector_screen.png?v=5"));
 
   const titleWidth = 312;
   const titleHeight = 60;
@@ -523,6 +692,19 @@ function showGameScreen() {
   }
   stage.appendChild(boardLayer);
 
+  const whitePowerUpCol = document.createElement("div");
+  whitePowerUpCol.className = "powerup-col";
+  whitePowerUpCol.style.left = "120px";
+  whitePowerUpCol.style.top = "210px";
+
+  const blackPowerUpCol = document.createElement("div");
+  blackPowerUpCol.className = "powerup-col";
+  blackPowerUpCol.style.left = "900px";
+  blackPowerUpCol.style.top = "310px";
+
+  stage.appendChild(whitePowerUpCol);
+  stage.appendChild(blackPowerUpCol);
+
   const promotionOverlay = document.createElement("div");
   promotionOverlay.className = "overlay hidden";
   promotionOverlay.appendChild(createBackground("menu_overlay/componements/background_overlay.png"));
@@ -538,7 +720,7 @@ function showGameScreen() {
   pauseButtonsCol.className = "overlay-buttons-col";
   pauseButtonsCol.appendChild(createImageButton("buttons/wood/wood_home.png", 252, 72, showStartScreen));
   pauseButtonsCol.appendChild(
-    createImageButton("buttons/wood/wood_exit.png", 252, 72, () => {
+    createImageButton("buttons/wood/wood_quit.png", 252, 72, () => {
       window.close();
       showStartScreen();
     })
@@ -571,6 +753,11 @@ function showGameScreen() {
   }
 
   function afterMove() {
+    if (chessGame.moveTwicePieceRow !== -1) {
+      selectedRow = chessGame.moveTwicePieceRow;
+      selectedColumn = chessGame.moveTwicePieceColumn;
+      legalMoves = chessGame.getLegalMoves(selectedRow, selectedColumn);
+    }
     updateBoard();
     if (chessGame.gameOver) {
       endScreenTimeout = setTimeout(() => {
@@ -602,6 +789,9 @@ function showGameScreen() {
 
     const clickedPiece = chessGame.board[clickedRow][clickedColumn];
     if (clickedPiece && clickedPiece.color === chessGame.currentTurn) {
+      if (chessGame.moveTwicePieceRow !== -1 && (clickedRow !== chessGame.moveTwicePieceRow || clickedColumn !== chessGame.moveTwicePieceColumn)) {
+        return;
+      }
       selectedRow = clickedRow;
       selectedColumn = clickedColumn;
       legalMoves = chessGame.getLegalMoves(clickedRow, clickedColumn);
@@ -611,6 +801,27 @@ function showGameScreen() {
       legalMoves = [];
     }
     updateBoard();
+  }
+
+  function updatePowerUpCol(colEl, color) {
+    colEl.innerHTML = "";
+    const list = chessGame.getPowerUps(color);
+    const isCurrent = chessGame.currentTurn === color;
+
+    list.forEach((type, index) => {
+      const btn = createImageButton(`powerups/${type}.png`, 52, 52, () => {
+        if (!isCurrent || !pauseOverlay.classList.contains("hidden") || !promotionOverlay.classList.contains("hidden") || chessGame.gameOver) {
+          return;
+        }
+        if (chessGame.activatePowerUp(index)) {
+          if (selectedRow !== -1) {
+            legalMoves = chessGame.getLegalMoves(selectedRow, selectedColumn);
+          }
+          updateBoard();
+        }
+      });
+      colEl.appendChild(btn);
+    });
   }
 
   function updateBoard() {
@@ -634,6 +845,7 @@ function showGameScreen() {
         tile.appendChild(tileImg);
 
         const piece = chessGame.board[row][column];
+        const boardPowerUp = chessGame.boardPowerUps[row][column];
 
         if (piece && piece.type === "king") {
           if ((piece.color === "white" && whiteKingInCheck) || (piece.color === "black" && blackKingInCheck)) {
@@ -643,13 +855,12 @@ function showGameScreen() {
           }
         }
 
-        if (isLegalTarget && piece !== null) {
-          const captureIndicator = document.createElement("img");
-          captureIndicator.src =
-            piece.color === "black" ? "assets/indicators/circle_light.png" : "assets/indicators/circle_dark.png";
-          captureIndicator.className = "capture-indicator";
-          captureIndicator.alt = "";
-          tile.appendChild(captureIndicator);
+        if (boardPowerUp !== null) {
+          const powerUpImg = document.createElement("img");
+          powerUpImg.src = `assets/powerups/${boardPowerUp}.png`;
+          powerUpImg.className = "board-powerup";
+          powerUpImg.alt = "";
+          tile.appendChild(powerUpImg);
         }
 
         if (piece !== null) {
@@ -658,17 +869,36 @@ function showGameScreen() {
           pieceImg.className = isSelectedTile ? "piece-img selected" : "piece-img";
           pieceImg.alt = "";
           tile.appendChild(pieceImg);
+
+          if (piece.hasShield) {
+            const shieldBadge = document.createElement("img");
+            shieldBadge.src = "assets/powerups/shield.png";
+            shieldBadge.className = "shield-badge";
+            shieldBadge.alt = "";
+            tile.appendChild(shieldBadge);
+          }
         }
 
-        if (isLegalTarget && piece === null) {
-          const moveIndicator = document.createElement("img");
-          moveIndicator.src = "assets/indicators/circle_dark.png";
-          moveIndicator.className = "move-indicator";
-          moveIndicator.alt = "";
-          tile.appendChild(moveIndicator);
+        if (isLegalTarget) {
+          if (piece !== null) {
+            const captureRing = document.createElement("img");
+            captureRing.src = "assets/indicators/pixel_circle_ring_60opacity.png";
+            captureRing.className = "capture-ring";
+            captureRing.alt = "";
+            tile.appendChild(captureRing);
+          } else {
+            const moveIndicator = document.createElement("img");
+            moveIndicator.src = "assets/indicators/circle_dark.png";
+            moveIndicator.className = "move-indicator";
+            moveIndicator.alt = "";
+            tile.appendChild(moveIndicator);
+          }
         }
       }
     }
+
+    updatePowerUpCol(whitePowerUpCol, "white");
+    updatePowerUpCol(blackPowerUpCol, "black");
   }
 
   updateBoard();
@@ -692,14 +922,9 @@ function showEndScreen(whiteWon) {
   row.style.gap = "32px";
 
   row.appendChild(createImageButton(`${prefix}new-party.png`, buttonWidth, buttonHeight, showSelectorScreen));
+  row.appendChild(createImageButton(`${prefix}rematch.png`, buttonWidth, buttonHeight, showGameScreen));
   row.appendChild(
     createImageButton(`${prefix}quit.png`, buttonWidth, buttonHeight, () => {
-      window.close();
-      showStartScreen();
-    })
-  );
-  row.appendChild(
-    createImageButton(`${prefix}exit.png`, buttonWidth, buttonHeight, () => {
       window.close();
       showStartScreen();
     })
@@ -709,10 +934,9 @@ function showEndScreen(whiteWon) {
   stage.appendChild(row);
 }
 
-// Preload core screens and slider states so transitions are instant
 [
   "assets/start_screen/startscreen.png",
-  "assets/selector_screen/selector_screen.png?v=4",
+  "assets/selector_screen/selector_screen.png?v=5",
   "assets/game_screen/game_screen.png",
   "assets/win_screen/win_screen.png",
   "assets/lose_screen/losescreen.png",
@@ -721,7 +945,11 @@ function showEndScreen(whiteWon) {
   "assets/buttons/wood/slider/slider_level_2.png",
   "assets/buttons/wood/slider/slider_level_3.png",
   "assets/indicators/circle_dark.png",
-  "assets/indicators/circle_light.png",
+  "assets/indicators/pixel_circle_ring_60opacity.png",
+  "assets/powerups/extra_move.png",
+  "assets/powerups/shield.png",
+  "assets/powerups/break_shield.png",
+  "assets/powerups/move_twice.png",
 ].forEach((src) => {
   const img = new Image();
   img.src = src;

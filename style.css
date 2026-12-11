@@ -127,16 +127,41 @@ html, body {
   background: rgba(220, 40, 40, 0.45);
 }
 
-.capture-indicator {
+.capture-ring {
   position: absolute;
-  width: 44px;
-  height: 44px;
+  width: 52px;
+  height: 52px;
 }
 
 .move-indicator {
   position: absolute;
   width: 22px;
   height: 22px;
+}
+
+.board-powerup {
+  position: absolute;
+  width: 42px;
+  height: 42px;
+}
+
+.shield-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+}
+
+.powerup-col {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.powerup-col .img-button {
+  position: static;
 }
 
 .piece-img {
