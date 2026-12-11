@@ -425,7 +425,7 @@ function showSelectorScreen() {
   clearEndScreenTimeout();
   setKeyHandler(null);
   stage.innerHTML = "";
-  stage.appendChild(createBackground("selector_screen/selector_screen.png?v=3"));
+  stage.appendChild(createBackground("selector_screen/selector_screen.png?v=4"));
 
   const titleWidth = 312;
   const titleHeight = 60;
@@ -712,7 +712,7 @@ function showEndScreen(whiteWon) {
 // Preload core screens and slider states so transitions are instant
 [
   "assets/start_screen/startscreen.png",
-  "assets/selector_screen/selector_screen.png?v=3",
+  "assets/selector_screen/selector_screen.png?v=4",
   "assets/game_screen/game_screen.png",
   "assets/win_screen/win_screen.png",
   "assets/lose_screen/losescreen.png",
