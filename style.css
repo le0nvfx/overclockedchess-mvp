@@ -141,8 +141,8 @@ html, body {
 
 .board-powerup {
   position: absolute;
-  width: 42px;
-  height: 42px;
+  width: 34px;
+  height: 34px;
 }
 
 .shield-badge {
@@ -153,14 +153,25 @@ html, body {
   height: 20px;
 }
 
-.powerup-col {
+.powerup-inventory {
   position: absolute;
+  width: 140px;
+  height: 32px;
   display: flex;
-  flex-direction: column;
-  gap: 14px;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
 }
 
-.powerup-col .img-button {
+.powerup-inventory.black-inv {
+  justify-content: flex-end;
+}
+
+.powerup-inventory.white-inv {
+  justify-content: flex-start;
+}
+
+.powerup-inventory .img-button {
   position: static;
 }
 

@@ -104,7 +104,7 @@ class ChessGame {
     this.moveTwicePieceRow = -1;
     this.moveTwicePieceColumn = -1;
     this.breakShieldActive = false;
-    this.turnsUntilNextPowerUp = 1 + Math.floor(Math.random() * 3);
+    this.turnsUntilNextPowerUp = 5 + Math.floor(Math.random() * 4);
   }
 
   opposite(color) {
@@ -536,7 +536,7 @@ class ChessGame {
     this.turnsUntilNextPowerUp--;
     if (this.turnsUntilNextPowerUp <= 0) {
       this.spawnRandomPowerUp();
-      this.turnsUntilNextPowerUp = 1 + Math.floor(Math.random() * 3);
+      this.turnsUntilNextPowerUp = 5 + Math.floor(Math.random() * 4);
     }
 
     if (!this.hasLegalMoves(this.currentTurn)) {
@@ -557,7 +557,7 @@ class ChessGame {
         }
       }
     }
-    if (activeCount >= 3 || emptySquares.length === 0) {
+    if (activeCount >= 2 || emptySquares.length === 0) {
       return;
     }
     const [row, column] = emptySquares[Math.floor(Math.random() * emptySquares.length)];
@@ -692,18 +692,18 @@ function showGameScreen() {
   }
   stage.appendChild(boardLayer);
 
-  const whitePowerUpCol = document.createElement("div");
-  whitePowerUpCol.className = "powerup-col";
-  whitePowerUpCol.style.left = "120px";
-  whitePowerUpCol.style.top = "210px";
+  const blackPowerUpInv = document.createElement("div");
+  blackPowerUpInv.className = "powerup-inventory black-inv";
+  blackPowerUpInv.style.left = "132px";
+  blackPowerUpInv.style.top = "136px";
 
-  const blackPowerUpCol = document.createElement("div");
-  blackPowerUpCol.className = "powerup-col";
-  blackPowerUpCol.style.left = "900px";
-  blackPowerUpCol.style.top = "310px";
+  const whitePowerUpInv = document.createElement("div");
+  whitePowerUpInv.className = "powerup-inventory white-inv";
+  whitePowerUpInv.style.left = "808px";
+  whitePowerUpInv.style.top = "546px";
 
-  stage.appendChild(whitePowerUpCol);
-  stage.appendChild(blackPowerUpCol);
+  stage.appendChild(blackPowerUpInv);
+  stage.appendChild(whitePowerUpInv);
 
   const promotionOverlay = document.createElement("div");
   promotionOverlay.className = "overlay hidden";
@@ -803,13 +803,13 @@ function showGameScreen() {
     updateBoard();
   }
 
-  function updatePowerUpCol(colEl, color) {
-    colEl.innerHTML = "";
+  function updatePowerUpInventory(invEl, color) {
+    invEl.innerHTML = "";
     const list = chessGame.getPowerUps(color);
     const isCurrent = chessGame.currentTurn === color;
 
     list.forEach((type, index) => {
-      const btn = createImageButton(`powerups/${type}.png`, 52, 52, () => {
+      const btn = createImageButton(`powerups/${type}.png`, 30, 30, () => {
         if (!isCurrent || !pauseOverlay.classList.contains("hidden") || !promotionOverlay.classList.contains("hidden") || chessGame.gameOver) {
           return;
         }
@@ -820,7 +820,7 @@ function showGameScreen() {
           updateBoard();
         }
       });
-      colEl.appendChild(btn);
+      invEl.appendChild(btn);
     });
   }
 
@@ -897,8 +897,8 @@ function showGameScreen() {
       }
     }
 
-    updatePowerUpCol(whitePowerUpCol, "white");
-    updatePowerUpCol(blackPowerUpCol, "black");
+    updatePowerUpInventory(whitePowerUpInv, "white");
+    updatePowerUpInventory(blackPowerUpInv, "black");
   }
 
   updateBoard();
