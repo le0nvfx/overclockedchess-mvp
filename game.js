@@ -863,6 +863,14 @@ function showGameScreen() {
           tile.appendChild(powerUpImg);
         }
 
+        if (isLegalTarget && piece !== null) {
+          const captureRing = document.createElement("img");
+          captureRing.src = "assets/indicators/pixel_circle_ring_60opacity.png";
+          captureRing.className = "capture-ring";
+          captureRing.alt = "";
+          tile.appendChild(captureRing);
+        }
+
         if (piece !== null) {
           const pieceImg = document.createElement("img");
           pieceImg.src = piece.getImagePath();
@@ -879,20 +887,12 @@ function showGameScreen() {
           }
         }
 
-        if (isLegalTarget) {
-          if (piece !== null) {
-            const captureRing = document.createElement("img");
-            captureRing.src = "assets/indicators/pixel_circle_ring_60opacity.png";
-            captureRing.className = "capture-ring";
-            captureRing.alt = "";
-            tile.appendChild(captureRing);
-          } else {
-            const moveIndicator = document.createElement("img");
-            moveIndicator.src = "assets/indicators/circle_dark.png";
-            moveIndicator.className = "move-indicator";
-            moveIndicator.alt = "";
-            tile.appendChild(moveIndicator);
-          }
+        if (isLegalTarget && piece === null) {
+          const moveIndicator = document.createElement("img");
+          moveIndicator.src = "assets/indicators/circle_dark.png";
+          moveIndicator.className = "move-indicator";
+          moveIndicator.alt = "";
+          tile.appendChild(moveIndicator);
         }
       }
     }
