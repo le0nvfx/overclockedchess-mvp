@@ -26,6 +26,7 @@ html, body {
   position: relative;
   width: 1080px;
   height: 720px;
+  flex-shrink: 0;
   overflow: hidden;
   transform-origin: center center;
   image-rendering: pixelated;
