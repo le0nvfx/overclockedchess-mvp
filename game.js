@@ -1,0 +1,730 @@
+const WINDOW_WIDTH = 1080;
+const WINDOW_HEIGHT = 720;
+const BOARD_START_X = 320;
+const BOARD_START_Y = 132;
+const TILE_SIZE = 56;
+
+const stage = document.getElementById("stage");
+let effortLevel = 2;
+let activeKeyHandler = null;
+let endScreenTimeout = null;
+
+function fitStageToViewport() {
+  const scale = Math.min(window.innerWidth / WINDOW_WIDTH, window.innerHeight / WINDOW_HEIGHT);
+  stage.style.transform = `scale(${scale})`;
+}
+window.addEventListener("resize", fitStageToViewport);
+fitStageToViewport();
+
+function setKeyHandler(handler) {
+  if (activeKeyHandler) {
+    window.removeEventListener("keydown", activeKeyHandler);
+  }
+  activeKeyHandler = handler;
+  if (handler) {
+    window.addEventListener("keydown", handler);
+  }
+}
+
+function clearEndScreenTimeout() {
+  if (endScreenTimeout !== null) {
+    clearTimeout(endScreenTimeout);
+    endScreenTimeout = null;
+  }
+}
+
+function createBackground(assetPath) {
+  const img = document.createElement("img");
+  img.src = `assets/${assetPath}`;
+  img.className = "bg-image";
+  img.alt = "";
+  return img;
+}
+
+function createImageButton(assetPath, width, height, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "img-button";
+  button.style.width = `${width}px`;
+  button.style.height = `${height}px`;
+
+  const img = document.createElement("img");
+  img.src = `assets/${assetPath}`;
+  img.alt = "";
+  button.appendChild(img);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+class Piece {
+  constructor(type, color) {
+    this.type = type;
+    this.color = color;
+    this.hasMoved = false;
+  }
+
+  getImagePath() {
+    return `assets/figures/${this.color}_${this.type}.png`;
+  }
+}
+
+class ChessGame {
+  constructor() {
+    this.reset();
+  }
+
+  reset() {
+    this.board = Array.from({ length: 8 }, () => Array(8).fill(null));
+    const backRowPieceTypes = ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"];
+
+    for (let column = 0; column < 8; column++) {
+      this.board[0][column] = new Piece(backRowPieceTypes[column], "black");
+      this.board[1][column] = new Piece("pawn", "black");
+      this.board[6][column] = new Piece("pawn", "white");
+      this.board[7][column] = new Piece(backRowPieceTypes[column], "white");
+    }
+
+    this.currentTurn = "white";
+    this.gameOver = false;
+    this.winner = "";
+    this.enPassantTargetRow = -1;
+    this.enPassantTargetColumn = -1;
+    this.waitingForPromotion = false;
+    this.promotionRow = -1;
+    this.promotionColumn = -1;
+  }
+
+  opposite(color) {
+    return color === "white" ? "black" : "white";
+  }
+
+  isInside(row, column) {
+    return row >= 0 && row < 8 && column >= 0 && column < 8;
+  }
+
+  isPathClear(fromRow, fromColumn, toRow, toColumn) {
+    const rowStep = Math.sign(toRow - fromRow);
+    const columnStep = Math.sign(toColumn - fromColumn);
+    let currentRow = fromRow + rowStep;
+    let currentColumn = fromColumn + columnStep;
+
+    while (currentRow !== toRow || currentColumn !== toColumn) {
+      if (this.board[currentRow][currentColumn] !== null) {
+        return false;
+      }
+      currentRow += rowStep;
+      currentColumn += columnStep;
+    }
+    return true;
+  }
+
+  canReach(fromRow, fromColumn, toRow, toColumn) {
+    const piece = this.board[fromRow][fromColumn];
+    if (!piece || (fromRow === toRow && fromColumn === toColumn)) {
+      return false;
+    }
+
+    const targetPiece = this.board[toRow][toColumn];
+    if (targetPiece && targetPiece.color === piece.color) {
+      return false;
+    }
+
+    const rowDifference = toRow - fromRow;
+    const columnDifference = toColumn - fromColumn;
+    const rowDistance = Math.abs(rowDifference);
+    const columnDistance = Math.abs(columnDifference);
+
+    if (piece.type === "pawn") {
+      const forwardDirection = piece.color === "white" ? -1 : 1;
+      const pawnStartRow = piece.color === "white" ? 6 : 1;
+
+      if (columnDifference === 0 && targetPiece === null) {
+        if (rowDifference === forwardDirection) {
+          return true;
+        }
+        if (
+          fromRow === pawnStartRow &&
+          rowDifference === 2 * forwardDirection &&
+          this.board[fromRow + forwardDirection][fromColumn] === null
+        ) {
+          return true;
+        }
+      }
+      if (columnDistance === 1 && rowDifference === forwardDirection) {
+        if (targetPiece !== null) {
+          return true;
+        }
+        if (toRow === this.enPassantTargetRow && toColumn === this.enPassantTargetColumn) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (piece.type === "rook") {
+      return (fromRow === toRow || fromColumn === toColumn) && this.isPathClear(fromRow, fromColumn, toRow, toColumn);
+    }
+    if (piece.type === "knight") {
+      return (rowDistance === 2 && columnDistance === 1) || (rowDistance === 1 && columnDistance === 2);
+    }
+    if (piece.type === "bishop") {
+      return rowDistance === columnDistance && this.isPathClear(fromRow, fromColumn, toRow, toColumn);
+    }
+    if (piece.type === "queen") {
+      return (
+        (fromRow === toRow || fromColumn === toColumn || rowDistance === columnDistance) &&
+        this.isPathClear(fromRow, fromColumn, toRow, toColumn)
+      );
+    }
+    if (piece.type === "king") {
+      return rowDistance <= 1 && columnDistance <= 1;
+    }
+    return false;
+  }
+
+  canCastle(fromRow, fromColumn, toRow, toColumn) {
+    const king = this.board[fromRow][fromColumn];
+    if (!king || king.type !== "king" || king.hasMoved) {
+      return false;
+    }
+    if (fromRow !== toRow || Math.abs(toColumn - fromColumn) !== 2 || this.isKingInCheck(king.color)) {
+      return false;
+    }
+
+    const enemyColor = this.opposite(king.color);
+    if (toColumn === 6) {
+      const rook = this.board[fromRow][7];
+      return (
+        rook !== null &&
+        rook.type === "rook" &&
+        rook.color === king.color &&
+        !rook.hasMoved &&
+        this.board[fromRow][5] === null &&
+        this.board[fromRow][6] === null &&
+        !this.isSquareAttacked(fromRow, 5, enemyColor) &&
+        !this.isSquareAttacked(fromRow, 6, enemyColor)
+      );
+    }
+    if (toColumn === 2) {
+      const rook = this.board[fromRow][0];
+      return (
+        rook !== null &&
+        rook.type === "rook" &&
+        rook.color === king.color &&
+        !rook.hasMoved &&
+        this.board[fromRow][1] === null &&
+        this.board[fromRow][2] === null &&
+        this.board[fromRow][3] === null &&
+        !this.isSquareAttacked(fromRow, 3, enemyColor) &&
+        !this.isSquareAttacked(fromRow, 2, enemyColor)
+      );
+    }
+    return false;
+  }
+
+  isSquareAttacked(targetRow, targetColumn, attackerColor) {
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const piece = this.board[row][column];
+        if (!piece || piece.color !== attackerColor) {
+          continue;
+        }
+        if (piece.type === "pawn") {
+          const forwardDirection = piece.color === "white" ? -1 : 1;
+          if (row + forwardDirection === targetRow && Math.abs(column - targetColumn) === 1) {
+            return true;
+          }
+        } else if (this.canReach(row, column, targetRow, targetColumn)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  isKingInCheck(color) {
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const piece = this.board[row][column];
+        if (piece && piece.type === "king" && piece.color === color) {
+          return this.isSquareAttacked(row, column, this.opposite(color));
+        }
+      }
+    }
+    return false;
+  }
+
+  isLegalMove(fromRow, fromColumn, toRow, toColumn) {
+    if (this.gameOver || this.waitingForPromotion || !this.isInside(fromRow, fromColumn) || !this.isInside(toRow, toColumn)) {
+      return false;
+    }
+
+    const piece = this.board[fromRow][fromColumn];
+    if (!piece || piece.color !== this.currentTurn) {
+      return false;
+    }
+    if (!this.canReach(fromRow, fromColumn, toRow, toColumn) && !this.canCastle(fromRow, fromColumn, toRow, toColumn)) {
+      return false;
+    }
+
+    const targetPiece = this.board[toRow][toColumn];
+    const isEnPassant =
+      piece.type === "pawn" &&
+      targetPiece === null &&
+      toRow === this.enPassantTargetRow &&
+      toColumn === this.enPassantTargetColumn &&
+      fromColumn !== toColumn;
+    const capturedEnPassantPawn = isEnPassant ? this.board[fromRow][toColumn] : null;
+
+    this.board[toRow][toColumn] = piece;
+    this.board[fromRow][fromColumn] = null;
+    if (isEnPassant) {
+      this.board[fromRow][toColumn] = null;
+    }
+
+    const leavesKingInCheck = this.isKingInCheck(this.currentTurn);
+
+    this.board[fromRow][fromColumn] = piece;
+    this.board[toRow][toColumn] = targetPiece;
+    if (isEnPassant) {
+      this.board[fromRow][toColumn] = capturedEnPassantPawn;
+    }
+
+    return !leavesKingInCheck;
+  }
+
+  getLegalMoves(fromRow, fromColumn) {
+    const moves = [];
+    for (let targetRow = 0; targetRow < 8; targetRow++) {
+      for (let targetColumn = 0; targetColumn < 8; targetColumn++) {
+        if (this.isLegalMove(fromRow, fromColumn, targetRow, targetColumn)) {
+          moves.push([targetRow, targetColumn]);
+        }
+      }
+    }
+    return moves;
+  }
+
+  hasLegalMoves(color) {
+    const originalTurn = this.currentTurn;
+    this.currentTurn = color;
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const piece = this.board[row][column];
+        if (piece && piece.color === color && this.getLegalMoves(row, column).length > 0) {
+          this.currentTurn = originalTurn;
+          return true;
+        }
+      }
+    }
+    this.currentTurn = originalTurn;
+    return false;
+  }
+
+  makeMove(fromRow, fromColumn, toRow, toColumn) {
+    if (!this.isLegalMove(fromRow, fromColumn, toRow, toColumn)) {
+      return false;
+    }
+
+    const movingPiece = this.board[fromRow][fromColumn];
+    const targetPiece = this.board[toRow][toColumn];
+
+    if (
+      movingPiece.type === "pawn" &&
+      targetPiece === null &&
+      toRow === this.enPassantTargetRow &&
+      toColumn === this.enPassantTargetColumn &&
+      fromColumn !== toColumn
+    ) {
+      this.board[fromRow][toColumn] = null;
+    }
+
+    if (movingPiece.type === "king" && Math.abs(toColumn - fromColumn) === 2) {
+      const rookStartColumn = toColumn === 6 ? 7 : 0;
+      const rookTargetColumn = toColumn === 6 ? 5 : 3;
+      this.board[fromRow][rookTargetColumn] = this.board[fromRow][rookStartColumn];
+      this.board[fromRow][rookStartColumn] = null;
+      this.board[fromRow][rookTargetColumn].hasMoved = true;
+    }
+
+    this.board[toRow][toColumn] = movingPiece;
+    this.board[fromRow][fromColumn] = null;
+    movingPiece.hasMoved = true;
+
+    if (movingPiece.type === "pawn" && Math.abs(toRow - fromRow) === 2 && fromColumn === toColumn) {
+      this.enPassantTargetRow = (fromRow + toRow) / 2;
+      this.enPassantTargetColumn = fromColumn;
+    } else {
+      this.enPassantTargetRow = -1;
+      this.enPassantTargetColumn = -1;
+    }
+
+    if (targetPiece && targetPiece.type === "king") {
+      this.gameOver = true;
+      this.winner = this.currentTurn;
+      return true;
+    }
+
+    if (movingPiece.type === "pawn" && (toRow === 0 || toRow === 7)) {
+      this.waitingForPromotion = true;
+      this.promotionRow = toRow;
+      this.promotionColumn = toColumn;
+      return true;
+    }
+
+    this.finishTurn();
+    return true;
+  }
+
+  promotePawn(newPieceType) {
+    if (!this.waitingForPromotion) {
+      return;
+    }
+    this.board[this.promotionRow][this.promotionColumn].type = newPieceType;
+    this.waitingForPromotion = false;
+    this.promotionRow = -1;
+    this.promotionColumn = -1;
+    this.finishTurn();
+  }
+
+  finishTurn() {
+    this.currentTurn = this.opposite(this.currentTurn);
+    if (!this.hasLegalMoves(this.currentTurn)) {
+      this.gameOver = true;
+      this.winner = this.isKingInCheck(this.currentTurn) ? this.opposite(this.currentTurn) : "draw";
+    }
+  }
+}
+
+function showStartScreen() {
+  clearEndScreenTimeout();
+  setKeyHandler(null);
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("start_screen/startscreen.png"));
+
+  const buttonWidth = 252;
+  const buttonHeight = 72;
+  const centeredX = (WINDOW_WIDTH - buttonWidth) / 2;
+
+  const newPartyButton = createImageButton("buttons/wood/wood_new-party.png", buttonWidth, buttonHeight, showSelectorScreen);
+  newPartyButton.style.left = `${centeredX}px`;
+  newPartyButton.style.top = "395px";
+
+  const quitButton = createImageButton("buttons/wood/wood_quit.png", buttonWidth, buttonHeight, () => {
+    window.close();
+    showStartScreen();
+  });
+  quitButton.style.left = `${centeredX}px`;
+  quitButton.style.top = "485px";
+
+  stage.appendChild(newPartyButton);
+  stage.appendChild(quitButton);
+}
+
+function showSelectorScreen() {
+  clearEndScreenTimeout();
+  setKeyHandler(null);
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("selector_screen/selector_screen.png"));
+
+  const titleWidth = 312;
+  const titleHeight = 60;
+  const titleImg = document.createElement("img");
+  titleImg.src = "assets/titles/effort_level.png";
+  titleImg.alt = "";
+  titleImg.style.position = "absolute";
+  titleImg.style.width = `${titleWidth}px`;
+  titleImg.style.height = `${titleHeight}px`;
+  titleImg.style.left = `${(WINDOW_WIDTH - titleWidth) / 2}px`;
+  titleImg.style.top = "282px";
+
+  const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
+
+  const sliderWrapper = document.createElement("div");
+  sliderWrapper.className = "slider-wrapper";
+  const sliderImg = document.createElement("img");
+  sliderImg.alt = "";
+  sliderWrapper.appendChild(sliderImg);
+
+  function refreshSlider() {
+    sliderImg.src = `assets/buttons/wood/slider/slider_level_${effortLevel}.png`;
+  }
+  refreshSlider();
+
+  let dragging = false;
+  function updateLevelFromPointer(event) {
+    const rect = sliderWrapper.getBoundingClientRect();
+    const ratio = (event.clientX - rect.left) / rect.width;
+    if (ratio < 1 / 3) {
+      effortLevel = 1;
+    } else if (ratio < 2 / 3) {
+      effortLevel = 2;
+    } else {
+      effortLevel = 3;
+    }
+    refreshSlider();
+  }
+
+  sliderWrapper.addEventListener("pointerdown", (event) => {
+    dragging = true;
+    sliderWrapper.setPointerCapture(event.pointerId);
+    updateLevelFromPointer(event);
+  });
+  sliderWrapper.addEventListener("pointermove", (event) => {
+    if (dragging) {
+      updateLevelFromPointer(event);
+    }
+  });
+  sliderWrapper.addEventListener("pointerup", () => {
+    dragging = false;
+  });
+  sliderWrapper.addEventListener("pointercancel", () => {
+    dragging = false;
+  });
+
+  const startButton = createImageButton("buttons/wood/wood_arrow_right.png", 94, 94, showGameScreen);
+
+  const row = document.createElement("div");
+  row.className = "centered-row";
+  row.style.top = "350px";
+  row.style.gap = "24px";
+  row.appendChild(backButton);
+  row.appendChild(sliderWrapper);
+  row.appendChild(startButton);
+
+  stage.appendChild(titleImg);
+  stage.appendChild(row);
+}
+
+function showGameScreen() {
+  clearEndScreenTimeout();
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("game_screen/game_screen.png"));
+
+  const chessGame = new ChessGame();
+  let selectedRow = -1;
+  let selectedColumn = -1;
+  let legalMoves = [];
+
+  const boardLayer = document.createElement("div");
+  boardLayer.className = "board-layer";
+  const boardTiles = Array.from({ length: 8 }, () => Array(8).fill(null));
+
+  for (let row = 0; row < 8; row++) {
+    for (let column = 0; column < 8; column++) {
+      const tile = document.createElement("div");
+      tile.className = "tile";
+      tile.style.left = `${BOARD_START_X + column * TILE_SIZE}px`;
+      tile.style.top = `${BOARD_START_Y + row * TILE_SIZE}px`;
+      tile.addEventListener("click", () => handleTileClick(row, column));
+      boardTiles[row][column] = tile;
+      boardLayer.appendChild(tile);
+    }
+  }
+  stage.appendChild(boardLayer);
+
+  const promotionOverlay = document.createElement("div");
+  promotionOverlay.className = "overlay hidden";
+  promotionOverlay.appendChild(createBackground("menu_overlay/componements/background_overlay.png"));
+  const promotionButtonsRow = document.createElement("div");
+  promotionButtonsRow.className = "overlay-buttons-row";
+  promotionOverlay.appendChild(promotionButtonsRow);
+  stage.appendChild(promotionOverlay);
+
+  const pauseOverlay = document.createElement("div");
+  pauseOverlay.className = "overlay hidden";
+  pauseOverlay.appendChild(createBackground("menu_overlay/componements/background_overlay.png"));
+  const pauseButtonsCol = document.createElement("div");
+  pauseButtonsCol.className = "overlay-buttons-col";
+  pauseButtonsCol.appendChild(createImageButton("buttons/wood/wood_home.png", 252, 72, showStartScreen));
+  pauseButtonsCol.appendChild(
+    createImageButton("buttons/wood/wood_exit.png", 252, 72, () => {
+      window.close();
+      showStartScreen();
+    })
+  );
+  pauseOverlay.appendChild(pauseButtonsCol);
+  stage.appendChild(pauseOverlay);
+
+  setKeyHandler((event) => {
+    if (event.key === "Escape" && !chessGame.gameOver) {
+      pauseOverlay.classList.toggle("hidden");
+    }
+  });
+
+  function isLegalDestination(row, column) {
+    return legalMoves.some((move) => move[0] === row && move[1] === column);
+  }
+
+  function showPromotionChoices() {
+    promotionButtonsRow.innerHTML = "";
+    const choices = ["queen", "rook", "bishop", "knight"];
+    for (const pieceType of choices) {
+      const btn = createImageButton(`figures/${chessGame.currentTurn}_${pieceType}.png`, 70, 80, () => {
+        chessGame.promotePawn(pieceType);
+        promotionOverlay.classList.add("hidden");
+        afterMove();
+      });
+      promotionButtonsRow.appendChild(btn);
+    }
+    promotionOverlay.classList.remove("hidden");
+  }
+
+  function afterMove() {
+    updateBoard();
+    if (chessGame.gameOver) {
+      endScreenTimeout = setTimeout(() => {
+        showEndScreen(chessGame.winner !== "black");
+      }, 800);
+    }
+  }
+
+  function handleTileClick(clickedRow, clickedColumn) {
+    if (!pauseOverlay.classList.contains("hidden") || !promotionOverlay.classList.contains("hidden") || chessGame.gameOver) {
+      return;
+    }
+
+    if (selectedRow !== -1 && isLegalDestination(clickedRow, clickedColumn)) {
+      if (chessGame.makeMove(selectedRow, selectedColumn, clickedRow, clickedColumn)) {
+        selectedRow = -1;
+        selectedColumn = -1;
+        legalMoves = [];
+
+        if (chessGame.waitingForPromotion) {
+          updateBoard();
+          showPromotionChoices();
+          return;
+        }
+        afterMove();
+        return;
+      }
+    }
+
+    const clickedPiece = chessGame.board[clickedRow][clickedColumn];
+    if (clickedPiece && clickedPiece.color === chessGame.currentTurn) {
+      selectedRow = clickedRow;
+      selectedColumn = clickedColumn;
+      legalMoves = chessGame.getLegalMoves(clickedRow, clickedColumn);
+    } else {
+      selectedRow = -1;
+      selectedColumn = -1;
+      legalMoves = [];
+    }
+    updateBoard();
+  }
+
+  function updateBoard() {
+    const whiteKingInCheck = chessGame.isKingInCheck("white");
+    const blackKingInCheck = chessGame.isKingInCheck("black");
+
+    for (let row = 0; row < 8; row++) {
+      for (let column = 0; column < 8; column++) {
+        const tile = boardTiles[row][column];
+        tile.innerHTML = "";
+
+        const isSelectedTile = row === selectedRow && column === selectedColumn;
+        const isLegalTarget = isLegalDestination(row, column);
+        tile.classList.toggle("selected", isSelectedTile);
+
+        const tileName = String.fromCharCode(97 + column) + (8 - row);
+        const tileImg = document.createElement("img");
+        tileImg.src = `assets/tiles/${tileName}.png`;
+        tileImg.className = "tile-bg";
+        tileImg.alt = "";
+        tile.appendChild(tileImg);
+
+        const piece = chessGame.board[row][column];
+
+        if (piece && piece.type === "king") {
+          if ((piece.color === "white" && whiteKingInCheck) || (piece.color === "black" && blackKingInCheck)) {
+            const checkDiv = document.createElement("div");
+            checkDiv.className = "check-highlight";
+            tile.appendChild(checkDiv);
+          }
+        }
+
+        if (isLegalTarget && piece !== null) {
+          const captureIndicator = document.createElement("img");
+          captureIndicator.src =
+            piece.color === "black" ? "assets/indicators/circle_light.png" : "assets/indicators/circle_dark.png";
+          captureIndicator.className = "capture-indicator";
+          captureIndicator.alt = "";
+          tile.appendChild(captureIndicator);
+        }
+
+        if (piece !== null) {
+          const pieceImg = document.createElement("img");
+          pieceImg.src = piece.getImagePath();
+          pieceImg.className = isSelectedTile ? "piece-img selected" : "piece-img";
+          pieceImg.alt = "";
+          tile.appendChild(pieceImg);
+        }
+
+        if (isLegalTarget && piece === null) {
+          const moveIndicator = document.createElement("img");
+          moveIndicator.src = "assets/indicators/circle_dark.png";
+          moveIndicator.className = "move-indicator";
+          moveIndicator.alt = "";
+          tile.appendChild(moveIndicator);
+        }
+      }
+    }
+  }
+
+  updateBoard();
+}
+
+function showEndScreen(whiteWon) {
+  clearEndScreenTimeout();
+  setKeyHandler(null);
+  stage.innerHTML = "";
+
+  const bgPath = whiteWon ? "win_screen/win_screen.png" : "lose_screen/losescreen.png";
+  stage.appendChild(createBackground(bgPath));
+
+  const prefix = whiteWon ? "buttons/wood/wood_" : "buttons/stone/stone_";
+  const buttonWidth = 186;
+  const buttonHeight = 56;
+
+  const row = document.createElement("div");
+  row.className = "centered-row";
+  row.style.top = "624px";
+  row.style.gap = "32px";
+
+  row.appendChild(createImageButton(`${prefix}new-party.png`, buttonWidth, buttonHeight, showSelectorScreen));
+  row.appendChild(
+    createImageButton(`${prefix}quit.png`, buttonWidth, buttonHeight, () => {
+      window.close();
+      showStartScreen();
+    })
+  );
+  row.appendChild(
+    createImageButton(`${prefix}exit.png`, buttonWidth, buttonHeight, () => {
+      window.close();
+      showStartScreen();
+    })
+  );
+  row.appendChild(createImageButton(`${prefix}home.png`, buttonWidth, buttonHeight, showStartScreen));
+
+  stage.appendChild(row);
+}
+
+// Preload core screens and slider states so transitions are instant
+[
+  "assets/start_screen/startscreen.png",
+  "assets/selector_screen/selector_screen.png",
+  "assets/game_screen/game_screen.png",
+  "assets/win_screen/win_screen.png",
+  "assets/lose_screen/losescreen.png",
+  "assets/titles/effort_level.png",
+  "assets/buttons/wood/slider/slider_level_1.png",
+  "assets/buttons/wood/slider/slider_level_2.png",
+  "assets/buttons/wood/slider/slider_level_3.png",
+  "assets/indicators/circle_dark.png",
+  "assets/indicators/circle_light.png",
+].forEach((src) => {
+  const img = new Image();
+  img.src = src;
+});
+
+showStartScreen();
