@@ -865,7 +865,7 @@ function showGameScreen() {
 
         if (isLegalTarget && piece !== null) {
           const captureRing = document.createElement("img");
-          captureRing.src = "assets/indicators/pixel_circle_ring_60opacity.png";
+          captureRing.src = "assets/indicators/dark_ring.png";
           captureRing.className = "capture-ring";
           captureRing.alt = "";
           tile.appendChild(captureRing);
@@ -945,7 +945,7 @@ function showEndScreen(whiteWon) {
   "assets/buttons/wood/slider/slider_level_2.png",
   "assets/buttons/wood/slider/slider_level_3.png",
   "assets/indicators/circle_dark.png",
-  "assets/indicators/pixel_circle_ring_60opacity.png",
+  "assets/indicators/dark_ring.png",
   "assets/powerups/extra_move.png",
   "assets/powerups/shield.png",
   "assets/powerups/break_shield.png",
