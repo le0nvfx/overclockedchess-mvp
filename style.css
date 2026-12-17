@@ -12,6 +12,7 @@ html, body {
   height: 100%;
   background: #10141d;
   overflow: hidden;
+  font-family: "Press Start 2P", "Courier New", monospace;
 }
 
 #viewport {
@@ -33,11 +34,30 @@ html, body {
   image-rendering: crisp-edges;
 }
 
+#screen-root {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 720px;
+}
+
 #stage img {
   display: block;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   pointer-events: none;
+}
+
+#fx-canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1080px;
+  height: 720px;
+  pointer-events: none;
+  z-index: 60;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
 
 .bg-image {
@@ -55,6 +75,10 @@ html, body {
   padding: 0;
   cursor: pointer;
   outline: none;
+}
+
+.img-button:active {
+  transform: translateY(2px);
 }
 
 .img-button img {
@@ -87,12 +111,158 @@ html, body {
   height: 90px;
 }
 
+/* Pixel wooden circle buttons (Weihnachtsstimmung & Audio HUD) */
+.global-hud {
+  position: absolute;
+  top: 20px;
+  right: 22px;
+  display: flex;
+  gap: 10px;
+  z-index: 80;
+}
+
+.pixel-circle-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: #4e2d18;
+  border: 3px solid #24130a;
+  box-shadow:
+    inset 0 3px 0 #7b4a28,
+    inset 0 -3px 0 #331c0e,
+    0 4px 0 rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  position: relative;
+  transition: transform 0.08s;
+}
+
+.pixel-circle-btn:active {
+  transform: translateY(2px);
+}
+
+.pixel-circle-btn.muted {
+  opacity: 0.58;
+  filter: grayscale(0.4);
+}
+
+.pixel-circle-btn svg {
+  width: 22px;
+  height: 22px;
+  shape-rendering: crispEdges;
+}
+
+/* Home screen Christmas circle switch */
+.xmas-circle-btn {
+  position: absolute;
+  left: 24px;
+  top: 22px;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  background: #4e2d18;
+  border: 3px solid #24130a;
+  box-shadow:
+    inset 0 4px 0 #7c4b29,
+    inset 0 -4px 0 #311a0c,
+    0 4px 0 rgba(0, 0, 0, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 75;
+  padding: 0;
+}
+
+.xmas-circle-btn:active {
+  transform: translateY(2px);
+}
+
+.xmas-circle-btn.active {
+  background: #7c2420;
+  border-color: #f6d365;
+  box-shadow:
+    inset 0 4px 0 #b83b35,
+    inset 0 -4px 0 #4f1411,
+    0 0 0 3px #24130a,
+    0 0 18px rgba(255, 215, 110, 0.7);
+}
+
+.xmas-circle-btn svg {
+  width: 26px;
+  height: 26px;
+  shape-rendering: crispEdges;
+}
+
+/* Mode selector pixel wooden toggle pill */
+.mode-pill-row {
+  position: absolute;
+  left: 0;
+  top: 468px;
+  width: 1080px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.wood-pixel-pill {
+  background: #5c361d;
+  color: #f9dfb0;
+  border: 3px solid #24130a;
+  box-shadow:
+    inset 0 3px 0 #895532,
+    inset 0 -3px 0 #3a2010,
+    0 4px 0 rgba(0, 0, 0, 0.45);
+  padding: 10px 18px;
+  font-family: "Press Start 2P", "Courier New", monospace;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-shadow: 2px 2px 0 #24130a;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.wood-pixel-pill:active {
+  transform: translateY(2px);
+}
+
+.wood-pixel-pill.selected {
+  background: #784826;
+  border-color: #f5cc74;
+  color: #fff2cc;
+}
+
+.wood-pixel-pill.readonly {
+  cursor: default;
+  background: #3d2414;
+  color: #f4c869;
+}
+
+/* Board */
 .board-layer {
   position: absolute;
   left: 0;
   top: 0;
   width: 1080px;
   height: 720px;
+}
+
+.board-layer.shake {
+  animation: pixelShake 0.28s steps(4);
+}
+
+@keyframes pixelShake {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-5px, 3px); }
+  50% { transform: translate(5px, -3px); }
+  75% { transform: translate(-3px, -2px); }
+  100% { transform: translate(0, 0); }
 }
 
 .tile {
@@ -118,13 +288,26 @@ html, body {
   height: 56px;
 }
 
+.last-move-highlight {
+  position: absolute;
+  inset: 0;
+  background: rgba(255, 214, 92, 0.24);
+  pointer-events: none;
+}
+
 .check-highlight {
   position: absolute;
   left: 0;
   top: 0;
   width: 56px;
   height: 56px;
-  background: rgba(220, 40, 40, 0.45);
+  background: rgba(220, 40, 40, 0.48);
+  animation: checkPulse 0.7s steps(2) infinite;
+}
+
+@keyframes checkPulse {
+  0%, 100% { background: rgba(220, 40, 40, 0.48); }
+  50% { background: rgba(255, 70, 50, 0.65); }
 }
 
 .capture-ring {
@@ -143,6 +326,12 @@ html, body {
   position: absolute;
   width: 34px;
   height: 34px;
+  animation: powerFloat 1.2s steps(4) infinite;
+}
+
+@keyframes powerFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-3px); }
 }
 
 .shield-badge {
@@ -188,6 +377,7 @@ html, body {
   transform: translateY(-8px);
 }
 
+/* Overlays */
 .overlay {
   position: absolute;
   left: 0;
@@ -226,4 +416,170 @@ html, body {
 
 .overlay-buttons-row .img-button {
   position: static;
+}
+
+/* Pixel Cinema Cutscenes */
+.cutscene-layer {
+  position: absolute;
+  inset: 0;
+  width: 1080px;
+  height: 720px;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 22, 0.42);
+  cursor: pointer;
+}
+
+.cutscene-layer.hidden {
+  display: none;
+}
+
+.cinema-bar {
+  position: absolute;
+  left: 0;
+  width: 1080px;
+  height: 68px;
+  background: #0c101a;
+  border-color: #2f1b0e;
+  animation: barIn 0.28s steps(6) forwards;
+}
+
+.cinema-bar.top {
+  top: 0;
+  border-bottom: 4px solid #6c4324;
+}
+
+.cinema-bar.bottom {
+  bottom: 0;
+  border-top: 4px solid #6c4324;
+}
+
+@keyframes barIn {
+  from { height: 0; }
+  to { height: 68px; }
+}
+
+.cutscene-plate {
+  background: #4e2d18;
+  border: 4px solid #201008;
+  box-shadow:
+    inset 0 4px 0 #8a5632,
+    inset 0 -4px 0 #2e190c,
+    0 0 0 4px #e6b85c,
+    0 10px 0 rgba(0, 0, 0, 0.55);
+  padding: 24px 44px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  animation: platePop 0.26s steps(5) forwards;
+}
+
+.cutscene-plate.lose {
+  background: #334152;
+  box-shadow:
+    inset 0 4px 0 #5b718c,
+    inset 0 -4px 0 #1f2833,
+    0 0 0 4px #a9c0d8,
+    0 10px 0 rgba(0, 0, 0, 0.55);
+}
+
+.cutscene-plate.draw {
+  background: #3f3832;
+  box-shadow:
+    inset 0 4px 0 #70665c,
+    inset 0 -4px 0 #26211d,
+    0 0 0 4px #d7c38a,
+    0 10px 0 rgba(0, 0, 0, 0.55);
+}
+
+@keyframes platePop {
+  from { transform: scale(0.84); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+.cutscene-title {
+  font-size: 26px;
+  color: #ffe39b;
+  text-shadow: 3px 3px 0 #201008;
+  letter-spacing: 0.05em;
+}
+
+.cutscene-plate.lose .cutscene-title {
+  color: #d6e4f2;
+}
+
+.cutscene-sub {
+  font-size: 12px;
+  color: #f3d7a8;
+  text-shadow: 2px 2px 0 #201008;
+}
+
+.cutscene-skip {
+  margin-top: 4px;
+  font-size: 9px;
+  color: rgba(255, 240, 200, 0.65);
+}
+
+/* Micro in-game event banners (CHECK, POWERUP, CASTLE, PROMOTED) */
+.micro-banner-layer {
+  position: absolute;
+  left: 0;
+  top: 52px;
+  width: 1080px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 65;
+}
+
+.micro-banner {
+  background: #4e2d18;
+  border: 3px solid #201008;
+  box-shadow:
+    inset 0 3px 0 #8a5632,
+    inset 0 -3px 0 #2e190c,
+    0 0 0 3px #f0c264,
+    0 5px 0 rgba(0, 0, 0, 0.45);
+  padding: 10px 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: #ffebb8;
+  font-size: 13px;
+  text-shadow: 2px 2px 0 #201008;
+  animation: bannerSlide 0.95s steps(8) forwards;
+}
+
+.micro-banner.crimson {
+  background: #6f1d1b;
+  box-shadow:
+    inset 0 3px 0 #a8322f,
+    inset 0 -3px 0 #3f0e0d,
+    0 0 0 3px #ff8a7a,
+    0 5px 0 rgba(0, 0, 0, 0.45);
+}
+
+.micro-banner.frost {
+  background: #234966;
+  box-shadow:
+    inset 0 3px 0 #457ca6,
+    inset 0 -3px 0 #142a3b,
+    0 0 0 3px #9ce5ff,
+    0 5px 0 rgba(0, 0, 0, 0.45);
+}
+
+.micro-banner img {
+  width: 28px;
+  height: 28px;
+}
+
+@keyframes bannerSlide {
+  0% { transform: translateY(-18px); opacity: 0; }
+  15% { transform: translateY(0); opacity: 1; }
+  80% { transform: translateY(0); opacity: 1; }
+  100% { transform: translateY(-10px); opacity: 0; }
 }
