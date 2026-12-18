@@ -5,7 +5,7 @@ const BOARD_START_Y = 132;
 const TILE_SIZE = 56;
 
 const POWERUP_TYPES = ["extra_move", "shield", "break_shield", "move_twice"];
-const ELO_BY_LEVEL = { 1: 200, 2: 500, 3: 1000 };
+const ELO_BY_LEVEL = { 1: 300, 2: 700, 3: 1000 };
 const POWERUP_LABELS = {
   extra_move: "EXTRA STEP!",
   shield: "KING SHIELD!",
@@ -36,15 +36,6 @@ function fitStageToViewport() {
 }
 window.addEventListener("resize", fitStageToViewport);
 fitStageToViewport();
-
-// Unlock Web Audio on first interaction
-window.addEventListener(
-  "pointerdown",
-  () => {
-    pixelAudio.unlock();
-  },
-  { once: true }
-);
 
 function setKeyHandler(handler) {
   if (activeKeyHandler) {
@@ -100,63 +91,38 @@ function createImageButton(assetPath, width, height, onClick) {
   img.src = `assets/${assetPath}`;
   img.alt = "";
   button.appendChild(img);
-  button.addEventListener("click", () => {
-    pixelAudio.unlock();
-    pixelAudio.playClick();
-    onClick();
-  });
+  button.addEventListener("click", onClick);
   return button;
 }
 
-// Persistent crisp pixel audio controls in top-right corner
+// Persistent crisp pixel SFX mute toggle in bottom-left corner
 function renderGlobalAudioHud() {
   globalHud.innerHTML = "";
-
-  const musicBtn = document.createElement("button");
-  musicBtn.type = "button";
-  musicBtn.title = "Music On/Off";
-  musicBtn.className = `pixel-circle-btn${pixelAudio.musicEnabled ? "" : " muted"}`;
-  musicBtn.innerHTML = `
-    <svg viewBox="0 0 16 16" fill="none">
-      <rect x="6" y="2" width="8" height="2" fill="#ffe39b"/>
-      <rect x="6" y="4" width="2" height="7" fill="#ffe39b"/>
-      <rect x="12" y="4" width="2" height="6" fill="#ffe39b"/>
-      <rect x="3" y="10" width="5" height="3" fill="#ffe39b"/>
-      <rect x="9" y="9" width="5" height="3" fill="#ffe39b"/>
-      ${!pixelAudio.musicEnabled ? '<rect x="2" y="2" width="2" height="2" fill="#ff6b6b"/><rect x="4" y="4" width="2" height="2" fill="#ff6b6b"/><rect x="6" y="6" width="2" height="2" fill="#ff6b6b"/><rect x="8" y="8" width="2" height="2" fill="#ff6b6b"/><rect x="10" y="10" width="2" height="2" fill="#ff6b6b"/><rect x="12" y="12" width="2" height="2" fill="#ff6b6b"/>' : ""}
-    </svg>
-  `;
-  musicBtn.addEventListener("click", () => {
-    pixelAudio.unlock();
-    pixelAudio.setMusicEnabled(!pixelAudio.musicEnabled);
-    pixelAudio.playClick();
-    renderGlobalAudioHud();
-  });
 
   const sfxBtn = document.createElement("button");
   sfxBtn.type = "button";
   sfxBtn.title = "Sound Effects On/Off";
-  sfxBtn.className = `pixel-circle-btn${pixelAudio.sfxEnabled ? "" : " muted"}`;
+  sfxBtn.className = `pixel-circle-btn${soundEffects.sfxEnabled ? "" : " muted"}`;
   sfxBtn.innerHTML = `
     <svg viewBox="0 0 16 16" fill="none">
       <rect x="2" y="6" width="3" height="4" fill="#ffe39b"/>
       <rect x="5" y="4" width="2" height="8" fill="#ffe39b"/>
       <rect x="7" y="2" width="2" height="12" fill="#ffe39b"/>
       ${
-        pixelAudio.sfxEnabled
+        soundEffects.sfxEnabled
           ? '<rect x="11" y="5" width="2" height="6" fill="#9ce5ff"/><rect x="13" y="3" width="2" height="10" fill="#9ce5ff"/>'
           : '<rect x="11" y="5" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="7" width="2" height="2" fill="#ff6b6b"/><rect x="11" y="9" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="5" width="2" height="2" fill="#ff6b6b"/><rect x="11" y="7" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="9" width="2" height="2" fill="#ff6b6b"/>'
       }
     </svg>
   `;
   sfxBtn.addEventListener("click", () => {
-    pixelAudio.unlock();
-    pixelAudio.setSfxEnabled(!pixelAudio.sfxEnabled);
-    if (pixelAudio.sfxEnabled) pixelAudio.playClick();
+    soundEffects.setSfxEnabled(!soundEffects.sfxEnabled);
+    if (soundEffects.sfxEnabled) {
+      soundEffects.play("move");
+    }
     renderGlobalAudioHud();
   });
 
-  globalHud.appendChild(musicBtn);
   globalHud.appendChild(sfxBtn);
 }
 
@@ -553,7 +519,6 @@ class ChessGame {
       castled: false,
       shieldBlocked: false,
       collectedPowerUp: null,
-      spawnedPowerUp: false,
       toRow,
       toColumn,
     };
@@ -724,10 +689,7 @@ class ChessGame {
 
     this.turnsUntilNextPowerUp--;
     if (this.turnsUntilNextPowerUp <= 0) {
-      const spawned = this.spawnRandomPowerUp();
-      if (this.lastEvent && spawned) {
-        this.lastEvent.spawnedPowerUp = true;
-      }
+      this.spawnRandomPowerUp();
       this.turnsUntilNextPowerUp = 5 + Math.floor(Math.random() * 4);
     }
 
@@ -770,10 +732,10 @@ function showStartScreen() {
   screenRoot.innerHTML = "";
   screenRoot.appendChild(createBackground("start_screen/startscreen.png"));
 
-  // Weihnachtsstimmung pixel circle switch in top-left corner of Home screen
+  // Weihnachtsstimmung circular pixel switch in top-left corner of Home screen
   const xmasBtn = document.createElement("button");
   xmasBtn.type = "button";
-  xmasBtn.title = "Weihnachtsstimmung (Schnee, Lichter & Musik)";
+  xmasBtn.title = "Weihnachtsstimmung (Schnee & Lichterkette)";
   xmasBtn.className = `xmas-circle-btn${christmasMode ? " active" : ""}`;
   xmasBtn.innerHTML = `
     <svg viewBox="0 0 16 16" fill="none">
@@ -790,11 +752,8 @@ function showStartScreen() {
     </svg>
   `;
   xmasBtn.addEventListener("click", () => {
-    pixelAudio.unlock();
     christmasMode = !christmasMode;
     pixelFX.setChristmasMode(christmasMode);
-    pixelAudio.setChristmasMode(christmasMode);
-    pixelAudio.playToggleChristmas(christmasMode);
     showStartScreen();
     showMicroBanner(christmasMode ? "WEIHNACHTSSTIMMUNG AN!" : "WINTERMODUS NORMAL", christmasMode ? "" : "frost");
   });
@@ -825,109 +784,97 @@ function showSelectorScreen() {
   screenRoot.innerHTML = "";
   screenRoot.appendChild(createBackground("selector_screen/selector_screen.png?v=5"));
 
-  const titleWidth = 312;
-  const titleHeight = 60;
-  const titleImg = document.createElement("img");
-  titleImg.src = "assets/titles/effort_level.png";
-  titleImg.alt = "";
-  titleImg.style.position = "absolute";
-  titleImg.style.width = `${titleWidth}px`;
-  titleImg.style.height = `${titleHeight}px`;
-  titleImg.style.left = `${(WINDOW_WIDTH - titleWidth) / 2}px`;
-  titleImg.style.top = "282px";
-
-  const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
-
-  const sliderWrapper = document.createElement("div");
-  sliderWrapper.className = "slider-wrapper";
-  const sliderImg = document.createElement("img");
-  sliderImg.alt = "";
-  sliderWrapper.appendChild(sliderImg);
-
-  const modeRow = document.createElement("div");
-  modeRow.className = "mode-pill-row";
-
-  const botPill = document.createElement("button");
-  botPill.type = "button";
-
-  const localPill = document.createElement("button");
-  localPill.type = "button";
-  localPill.textContent = "2P LOCAL";
-
-  function refreshSelectorUI() {
-    sliderImg.src = `assets/buttons/wood/slider/slider_level_${effortLevel}.png`;
-    botPill.textContent = `VS BOT (${ELO_BY_LEVEL[effortLevel]} ELO)`;
-    botPill.className = `wood-pixel-pill${vsBot ? " selected" : ""}`;
-    localPill.className = `wood-pixel-pill${!vsBot ? " selected" : ""}`;
-  }
-
-  botPill.addEventListener("click", () => {
-    pixelAudio.unlock();
-    pixelAudio.playClick();
-    vsBot = true;
-    refreshSelectorUI();
+  // Top-right circular pixel button: shows the mode you can switch TO
+  // In Open World (Bot) -> shows Privacy padlock; in Privacy (Local) -> shows Open World globe
+  const togglePath = vsBot ? "buttons/wood/privacy_mode.png" : "buttons/wood/world_mode.png";
+  const modeToggleBtn = createImageButton(togglePath, 72, 72, () => {
+    vsBot = !vsBot;
+    showSelectorScreen();
   });
-  localPill.addEventListener("click", () => {
-    pixelAudio.unlock();
-    pixelAudio.playClick();
-    vsBot = false;
-    refreshSelectorUI();
-  });
+  modeToggleBtn.title = vsBot ? "Switch to Privacy Mode (Local / 2P)" : "Switch to Open World (AI Bot)";
+  modeToggleBtn.style.left = `${WINDOW_WIDTH - 96}px`;
+  modeToggleBtn.style.top = "24px";
+  screenRoot.appendChild(modeToggleBtn);
 
-  modeRow.appendChild(botPill);
-  modeRow.appendChild(localPill);
-  refreshSelectorUI();
+  if (vsBot) {
+    const titleWidth = 312;
+    const titleHeight = 60;
+    const titleImg = document.createElement("img");
+    titleImg.src = "assets/titles/effort_level.png";
+    titleImg.alt = "";
+    titleImg.style.position = "absolute";
+    titleImg.style.width = `${titleWidth}px`;
+    titleImg.style.height = `${titleHeight}px`;
+    titleImg.style.left = `${(WINDOW_WIDTH - titleWidth) / 2}px`;
+    titleImg.style.top = "282px";
 
-  let dragging = false;
-  let lastLevel = effortLevel;
-  function updateLevelFromPointer(event) {
-    const rect = sliderWrapper.getBoundingClientRect();
-    const ratio = (event.clientX - rect.left) / rect.width;
-    if (ratio < 1 / 3) {
-      effortLevel = 1;
-    } else if (ratio < 2 / 3) {
-      effortLevel = 2;
-    } else {
-      effortLevel = 3;
+    const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
+
+    const sliderWrapper = document.createElement("div");
+    sliderWrapper.className = "slider-wrapper";
+    const sliderImg = document.createElement("img");
+    sliderImg.alt = "";
+    sliderWrapper.appendChild(sliderImg);
+
+    function refreshSlider() {
+      sliderImg.src = `assets/buttons/wood/slider/slider_level_${effortLevel}.png`;
     }
-    if (effortLevel !== lastLevel) {
-      lastLevel = effortLevel;
-      pixelAudio.unlock();
-      pixelAudio.playSelect();
-    }
-    refreshSelectorUI();
-  }
+    refreshSlider();
 
-  sliderWrapper.addEventListener("pointerdown", (event) => {
-    dragging = true;
-    sliderWrapper.setPointerCapture(event.pointerId);
-    updateLevelFromPointer(event);
-  });
-  sliderWrapper.addEventListener("pointermove", (event) => {
-    if (dragging) {
+    let dragging = false;
+    function updateLevelFromPointer(event) {
+      const rect = sliderWrapper.getBoundingClientRect();
+      const ratio = (event.clientX - rect.left) / rect.width;
+      if (ratio < 1 / 3) {
+        effortLevel = 1;
+      } else if (ratio < 2 / 3) {
+        effortLevel = 2;
+      } else {
+        effortLevel = 3;
+      }
+      refreshSlider();
+    }
+
+    sliderWrapper.addEventListener("pointerdown", (event) => {
+      dragging = true;
+      sliderWrapper.setPointerCapture(event.pointerId);
       updateLevelFromPointer(event);
-    }
-  });
-  sliderWrapper.addEventListener("pointerup", () => {
-    dragging = false;
-  });
-  sliderWrapper.addEventListener("pointercancel", () => {
-    dragging = false;
-  });
+    });
+    sliderWrapper.addEventListener("pointermove", (event) => {
+      if (dragging) updateLevelFromPointer(event);
+    });
+    sliderWrapper.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+    sliderWrapper.addEventListener("pointercancel", () => {
+      dragging = false;
+    });
 
-  const startButton = createImageButton("buttons/wood/wood_arrow_right.png", 94, 94, showGameScreen);
+    const startButton = createImageButton("buttons/wood/wood_arrow_right.png", 94, 94, showGameScreen);
 
-  const row = document.createElement("div");
-  row.className = "centered-row";
-  row.style.top = "350px";
-  row.style.gap = "24px";
-  row.appendChild(backButton);
-  row.appendChild(sliderWrapper);
-  row.appendChild(startButton);
+    const row = document.createElement("div");
+    row.className = "centered-row";
+    row.style.top = "350px";
+    row.style.gap = "24px";
+    row.appendChild(backButton);
+    row.appendChild(sliderWrapper);
+    row.appendChild(startButton);
 
-  screenRoot.appendChild(titleImg);
-  screenRoot.appendChild(row);
-  screenRoot.appendChild(modeRow);
+    screenRoot.appendChild(titleImg);
+    screenRoot.appendChild(row);
+  } else {
+    // Privacy mode (against yourself / local 2P): no bot effort level slider
+    const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
+    const startButton = createImageButton("buttons/wood/wood_start.png", 252, 72, showGameScreen);
+
+    const row = document.createElement("div");
+    row.className = "centered-row";
+    row.style.top = "350px";
+    row.style.gap = "24px";
+    row.appendChild(backButton);
+    row.appendChild(startButton);
+    screenRoot.appendChild(row);
+  }
 }
 
 function showGameScreen() {
@@ -998,7 +945,6 @@ function showGameScreen() {
 
   setKeyHandler((event) => {
     if (event.key === "Escape" && !chessGame.gameOver && !introPlaying) {
-      pixelAudio.playClick();
       pauseOverlay.classList.toggle("hidden");
     }
   });
@@ -1013,40 +959,46 @@ function showGameScreen() {
     return legalMoves.some((move) => move[0] === row && move[1] === column);
   }
 
-  function triggerMoveFeedback(fromRow, fromCol, toRow, toCol, isBot) {
+  function playRealMoveFeedback(toRow, toCol, movedByBlack) {
     const ev = chessGame.lastEvent || {};
     const center = tileCenterStage(toRow, toCol);
 
+    // Visual pixel bursts
     if (ev.shieldBlocked) {
-      pixelAudio.playShieldBlock();
       pixelFX.burstShield(center.x, center.y);
       showMicroBanner("SHIELD BLOCKED!", "frost", "powerups/shield.png");
       shakeBoard();
     } else if (ev.castled) {
-      pixelAudio.playCastle();
       pixelFX.burstMove(center.x, center.y);
       showMicroBanner("CASTLING!");
     } else if (ev.captured) {
-      pixelAudio.playCapture();
       pixelFX.burstCapture(center.x, center.y);
     } else {
-      if (isBot) pixelAudio.playBotMove();
-      else pixelAudio.playMove();
       pixelFX.burstMove(center.x, center.y);
     }
 
     if (ev.collectedPowerUp) {
-      pixelAudio.playPowerUpCollect();
       pixelFX.burstPowerUp(center.x, center.y);
       showMicroBanner(`GOT ${POWERUP_LABELS[ev.collectedPowerUp]}`, "", `powerups/${ev.collectedPowerUp}.png`);
-    } else if (ev.spawnedPowerUp) {
-      pixelAudio.playPowerUpSpawn();
     }
 
-    if (!chessGame.gameOver && chessGame.isKingInCheck(chessGame.currentTurn)) {
-      pixelAudio.playCheck();
+    // Exact YouTube SFX matching each chess event
+    if (chessGame.gameOver) {
+      soundEffects.play(chessGame.winner === "draw" ? "stalemate" : "checkmate");
+      return;
+    }
+    if (chessGame.isKingInCheck(chessGame.currentTurn)) {
+      soundEffects.play("check");
       shakeBoard();
       showMicroBanner("CHECK!", "crimson");
+      return;
+    }
+    if (ev.castled) {
+      soundEffects.play("castling");
+    } else if (ev.captured || ev.shieldBlocked) {
+      soundEffects.play("capture");
+    } else {
+      soundEffects.play(movedByBlack ? "move_opponent" : "move");
     }
   }
 
@@ -1058,9 +1010,13 @@ function showGameScreen() {
         const promoCenter = tileCenterStage(chessGame.promotionRow, chessGame.promotionColumn);
         chessGame.promotePawn(pieceType);
         promotionOverlay.classList.add("hidden");
-        pixelAudio.playPromotion();
         pixelFX.burstPromotion(promoCenter.x, promoCenter.y);
         showMicroBanner("PROMOTED!");
+        if (chessGame.gameOver) {
+          soundEffects.play(chessGame.winner === "draw" ? "stalemate" : "checkmate");
+        } else if (chessGame.isKingInCheck(chessGame.currentTurn)) {
+          soundEffects.play("check");
+        }
         afterMove();
       });
       promotionButtonsRow.appendChild(btn);
@@ -1073,7 +1029,7 @@ function showGameScreen() {
       return;
     }
     botThinking = true;
-    const delay = chessGame.moveTwicePieceRow !== -1 ? 450 : 520;
+    const delay = chessGame.moveTwicePieceRow !== -1 ? 450 : 500;
     botTurnTimeout = setTimeout(() => {
       botTurnTimeout = null;
       if (chessGame.gameOver || chessGame.currentTurn !== "black") {
@@ -1081,12 +1037,10 @@ function showGameScreen() {
         return;
       }
 
-      // Bot may activate a collected power-up
       const pIdx = ChessBot.pickPowerUpIndex(chessGame, effortLevel);
       if (pIdx !== -1) {
         const activated = chessGame.activatePowerUp(pIdx);
         if (activated) {
-          pixelAudio.playPowerUpActivate();
           showMicroBanner(`BOT: ${POWERUP_LABELS[activated]}`, "crimson", `powerups/${activated}.png`);
           updateBoard();
         }
@@ -1104,12 +1058,10 @@ function showGameScreen() {
         if (chessGame.waitingForPromotion) {
           const promoCenter = tileCenterStage(chessGame.promotionRow, chessGame.promotionColumn);
           chessGame.promotePawn("queen");
-          pixelAudio.playPromotion();
           pixelFX.burstPromotion(promoCenter.x, promoCenter.y);
           showMicroBanner("BOT PROMOTED!", "crimson");
-        } else {
-          triggerMoveFeedback(move.fromRow, move.fromCol, move.toRow, move.toCol, true);
         }
+        playRealMoveFeedback(move.toRow, move.toCol, true);
         afterMove();
       }
     }, delay);
@@ -1125,7 +1077,6 @@ function showGameScreen() {
 
     if (chessGame.gameOver) {
       const result = chessGame.winner === "draw" ? "draw" : chessGame.winner === "black" ? "lose" : "win";
-      pixelAudio.playEndFanfare(result);
       pixelFX.burstConfetti(result);
       if (result === "lose") shakeBoard();
 
@@ -1171,6 +1122,7 @@ function showGameScreen() {
     if (selectedRow !== -1 && isLegalDestination(clickedRow, clickedColumn)) {
       const fromR = selectedRow;
       const fromC = selectedColumn;
+      const movedByBlack = chessGame.currentTurn === "black";
       if (chessGame.makeMove(fromR, fromC, clickedRow, clickedColumn)) {
         lastMove = { fromRow: fromR, fromCol: fromC, toRow: clickedRow, toCol: clickedColumn };
         selectedRow = -1;
@@ -1178,11 +1130,12 @@ function showGameScreen() {
         legalMoves = [];
 
         if (chessGame.waitingForPromotion) {
+          soundEffects.play(chessGame.lastEvent && chessGame.lastEvent.captured ? "capture" : movedByBlack ? "move_opponent" : "move");
           updateBoard();
           showPromotionChoices();
           return;
         }
-        triggerMoveFeedback(fromR, fromC, clickedRow, clickedColumn, false);
+        playRealMoveFeedback(clickedRow, clickedColumn, movedByBlack);
         afterMove();
         return;
       }
@@ -1193,7 +1146,6 @@ function showGameScreen() {
       if (chessGame.moveTwicePieceRow !== -1 && (clickedRow !== chessGame.moveTwicePieceRow || clickedColumn !== chessGame.moveTwicePieceColumn)) {
         return;
       }
-      pixelAudio.playSelect();
       selectedRow = clickedRow;
       selectedColumn = clickedColumn;
       legalMoves = chessGame.getLegalMoves(clickedRow, clickedColumn);
@@ -1226,7 +1178,6 @@ function showGameScreen() {
         }
         const activated = chessGame.activatePowerUp(index);
         if (activated) {
-          pixelAudio.playPowerUpActivate();
           pixelFX.burstPowerUp(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
           showMicroBanner(POWERUP_LABELS[activated], "", `powerups/${activated}.png`);
           if (selectedRow !== -1) {
@@ -1328,11 +1279,11 @@ function showGameScreen() {
 
   updateBoard();
 
-  // Snappy retro pixel match intro cutscene
-  pixelAudio.playCutsceneIntro();
+  // Play real Chess.com Game Start SFX & show match intro cutscene
+  soundEffects.play("game_start");
   playCinemaCutscene({
     title: "OVERCLOCKED CHESS",
-    subtitle: vsBot ? `VS CHESSBOT · ${ELO_BY_LEVEL[effortLevel]} ELO` : "2 PLAYERS LOCAL · WHITE STARTS",
+    subtitle: vsBot ? `OPEN WORLD · BOT ${ELO_BY_LEVEL[effortLevel]} ELO` : "PRIVACY MODE · LOCAL MATCH",
     durationMs: 1350,
     onDone: () => {
       introPlaying = false;
@@ -1379,7 +1330,6 @@ function showEndScreen(result) {
   screenRoot.appendChild(row);
 }
 
-// Preload key assets including the new draw_screen.png
 [
   "assets/start_screen/startscreen.png",
   "assets/selector_screen/selector_screen.png?v=5",
@@ -1388,6 +1338,9 @@ function showEndScreen(result) {
   "assets/lose_screen/losescreen.png",
   "assets/draw_screen/draw_screen.png",
   "assets/titles/effort_level.png",
+  "assets/buttons/wood/privacy_mode.png",
+  "assets/buttons/wood/world_mode.png",
+  "assets/buttons/wood/wood_start.png",
   "assets/buttons/wood/slider/slider_level_1.png",
   "assets/buttons/wood/slider/slider_level_2.png",
   "assets/buttons/wood/slider/slider_level_3.png",

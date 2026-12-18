@@ -111,11 +111,11 @@ html, body {
   height: 90px;
 }
 
-/* Pixel wooden circle buttons (Weihnachtsstimmung & Audio HUD) */
+/* Pixel wooden circle SFX toggle (bottom-left so top-right stays clear for Mode toggle) */
 .global-hud {
   position: absolute;
-  top: 20px;
-  right: 22px;
+  bottom: 18px;
+  left: 20px;
   display: flex;
   gap: 10px;
   z-index: 80;
