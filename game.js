@@ -5,30 +5,13 @@ const BOARD_START_Y = 132;
 const TILE_SIZE = 56;
 
 const POWERUP_TYPES = ["extra_move", "shield", "break_shield", "move_twice"];
-const ELO_BY_LEVEL = { 1: 300, 2: 700, 3: 1000 };
-const POWERUP_LABELS = {
-  extra_move: "EXTRA STEP!",
-  shield: "KING SHIELD!",
-  break_shield: "SHIELD BREAKER!",
-  move_twice: "DOUBLE MOVE!",
-};
 
 const stage = document.getElementById("stage");
-const screenRoot = document.getElementById("screen-root");
-const fxCanvas = document.getElementById("fx-canvas");
-const cutsceneLayer = document.getElementById("cutscene-layer");
-const microBannerLayer = document.getElementById("micro-banner-layer");
-const globalHud = document.getElementById("global-hud");
-
-const pixelFX = new PixelFX(fxCanvas);
-
 let effortLevel = 2;
 let vsBot = true;
-let christmasMode = localStorage.getItem("occ_christmas") === "on";
 let activeKeyHandler = null;
 let endScreenTimeout = null;
 let botTurnTimeout = null;
-let cutsceneTimeout = null;
 
 function fitStageToViewport() {
   const scale = Math.min(window.innerWidth / WINDOW_WIDTH, window.innerHeight / WINDOW_HEIGHT);
@@ -56,20 +39,6 @@ function clearTimers() {
     clearTimeout(botTurnTimeout);
     botTurnTimeout = null;
   }
-  if (cutsceneTimeout !== null) {
-    clearTimeout(cutsceneTimeout);
-    cutsceneTimeout = null;
-  }
-  cutsceneLayer.classList.add("hidden");
-  cutsceneLayer.innerHTML = "";
-  microBannerLayer.innerHTML = "";
-}
-
-function tileCenterStage(row, col) {
-  return {
-    x: BOARD_START_X + col * TILE_SIZE + TILE_SIZE / 2,
-    y: BOARD_START_Y + row * TILE_SIZE + TILE_SIZE / 2,
-  };
 }
 
 function createBackground(assetPath) {
@@ -93,89 +62,6 @@ function createImageButton(assetPath, width, height, onClick) {
   button.appendChild(img);
   button.addEventListener("click", onClick);
   return button;
-}
-
-// Persistent crisp pixel SFX mute toggle in bottom-left corner
-function renderGlobalAudioHud() {
-  globalHud.innerHTML = "";
-
-  const sfxBtn = document.createElement("button");
-  sfxBtn.type = "button";
-  sfxBtn.title = "Sound Effects On/Off";
-  sfxBtn.className = `pixel-circle-btn${soundEffects.sfxEnabled ? "" : " muted"}`;
-  sfxBtn.innerHTML = `
-    <svg viewBox="0 0 16 16" fill="none">
-      <rect x="2" y="6" width="3" height="4" fill="#ffe39b"/>
-      <rect x="5" y="4" width="2" height="8" fill="#ffe39b"/>
-      <rect x="7" y="2" width="2" height="12" fill="#ffe39b"/>
-      ${
-        soundEffects.sfxEnabled
-          ? '<rect x="11" y="5" width="2" height="6" fill="#9ce5ff"/><rect x="13" y="3" width="2" height="10" fill="#9ce5ff"/>'
-          : '<rect x="11" y="5" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="7" width="2" height="2" fill="#ff6b6b"/><rect x="11" y="9" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="5" width="2" height="2" fill="#ff6b6b"/><rect x="11" y="7" width="2" height="2" fill="#ff6b6b"/><rect x="13" y="9" width="2" height="2" fill="#ff6b6b"/>'
-      }
-    </svg>
-  `;
-  sfxBtn.addEventListener("click", () => {
-    soundEffects.setSfxEnabled(!soundEffects.sfxEnabled);
-    if (soundEffects.sfxEnabled) {
-      soundEffects.play("move");
-    }
-    renderGlobalAudioHud();
-  });
-
-  globalHud.appendChild(sfxBtn);
-}
-
-function showMicroBanner(text, variant = "", iconPath = null) {
-  microBannerLayer.innerHTML = "";
-  const el = document.createElement("div");
-  el.className = `micro-banner${variant ? " " + variant : ""}`;
-  if (iconPath) {
-    const img = document.createElement("img");
-    img.src = `assets/${iconPath}`;
-    img.alt = "";
-    el.appendChild(img);
-  }
-  const span = document.createElement("span");
-  span.textContent = text;
-  el.appendChild(span);
-  microBannerLayer.appendChild(el);
-}
-
-function playCinemaCutscene({ title, subtitle, variant = "", durationMs = 1350, iconPath = null, onDone }) {
-  if (cutsceneTimeout !== null) {
-    clearTimeout(cutsceneTimeout);
-    cutsceneTimeout = null;
-  }
-
-  cutsceneLayer.innerHTML = `
-    <div class="cinema-bar top"></div>
-    <div class="cutscene-plate ${variant}">
-      ${iconPath ? `<img src="assets/${iconPath}" alt="" style="width:46px;height:46px;" />` : ""}
-      <div class="cutscene-title">${title}</div>
-      <div class="cutscene-sub">${subtitle}</div>
-      <div class="cutscene-skip">CLICK TO SKIP</div>
-    </div>
-    <div class="cinema-bar bottom"></div>
-  `;
-  cutsceneLayer.classList.remove("hidden");
-
-  let finished = false;
-  const finish = () => {
-    if (finished) return;
-    finished = true;
-    if (cutsceneTimeout !== null) {
-      clearTimeout(cutsceneTimeout);
-      cutsceneTimeout = null;
-    }
-    cutsceneLayer.onclick = null;
-    cutsceneLayer.classList.add("hidden");
-    cutsceneLayer.innerHTML = "";
-    if (onDone) onDone();
-  };
-
-  cutsceneLayer.onclick = finish;
-  cutsceneTimeout = setTimeout(finish, durationMs);
 }
 
 class Piece {
@@ -225,7 +111,7 @@ class ChessGame {
     this.moveTwicePieceColumn = -1;
     this.breakShieldActive = false;
     this.turnsUntilNextPowerUp = 5 + Math.floor(Math.random() * 4);
-    this.lastEvent = null;
+    this.lastMoveType = "move";
   }
 
   opposite(color) {
@@ -418,10 +304,7 @@ class ChessGame {
       }
     }
     if (nonKings.length === 0) return true;
-    if (nonKings.length === 1 && (nonKings[0] === "bishop" || nonKings[0] === "knight")) {
-      return true;
-    }
-    return false;
+    return nonKings.length === 1 && (nonKings[0] === "bishop" || nonKings[0] === "knight");
   }
 
   isLegalMove(fromRow, fromColumn, toRow, toColumn) {
@@ -514,14 +397,7 @@ class ChessGame {
 
     const movingPiece = this.board[fromRow][fromColumn];
     const targetPiece = this.board[toRow][toColumn];
-    const eventInfo = {
-      captured: targetPiece !== null,
-      castled: false,
-      shieldBlocked: false,
-      collectedPowerUp: null,
-      toRow,
-      toColumn,
-    };
+    this.lastMoveType = targetPiece !== null ? "capture" : "move";
 
     if (targetPiece && targetPiece.hasShield) {
       if (this.breakShieldActive) {
@@ -529,11 +405,9 @@ class ChessGame {
         this.breakShieldActive = false;
       } else {
         targetPiece.hasShield = false;
+        this.lastMoveType = "capture";
         this.enPassantTargetRow = -1;
         this.enPassantTargetColumn = -1;
-        eventInfo.shieldBlocked = true;
-        eventInfo.captured = false;
-        this.lastEvent = eventInfo;
         this.completeStep(fromRow, fromColumn);
         return true;
       }
@@ -547,7 +421,7 @@ class ChessGame {
       fromColumn !== toColumn
     ) {
       this.board[fromRow][toColumn] = null;
-      eventInfo.captured = true;
+      this.lastMoveType = "capture";
     }
 
     if (movingPiece.type === "king" && Math.abs(toColumn - fromColumn) === 2) {
@@ -556,7 +430,7 @@ class ChessGame {
       this.board[fromRow][rookTargetColumn] = this.board[fromRow][rookStartColumn];
       this.board[fromRow][rookStartColumn] = null;
       this.board[fromRow][rookTargetColumn].hasMoved = true;
-      eventInfo.castled = true;
+      this.lastMoveType = "castling";
     }
 
     this.board[toRow][toColumn] = movingPiece;
@@ -576,12 +450,9 @@ class ChessGame {
     }
 
     if (this.boardPowerUps[toRow][toColumn] !== null) {
-      eventInfo.collectedPowerUp = this.boardPowerUps[toRow][toColumn];
       this.collectPowerUp(this.boardPowerUps[toRow][toColumn]);
       this.boardPowerUps[toRow][toColumn] = null;
     }
-
-    this.lastEvent = eventInfo;
 
     if (targetPiece && targetPiece.type === "king") {
       this.gameOver = true;
@@ -615,42 +486,42 @@ class ChessGame {
 
   activatePowerUp(index) {
     if (this.gameOver || this.waitingForPromotion) {
-      return null;
+      return false;
     }
     const list = this.getPowerUps(this.currentTurn);
     if (index < 0 || index >= list.length) {
-      return null;
+      return false;
     }
     const type = list[index];
 
     if (type === "extra_move") {
-      if (this.extraMoveActive) return null;
+      if (this.extraMoveActive) return false;
       this.extraMoveActive = true;
       list.splice(index, 1);
-      return type;
+      return true;
     }
     if (type === "move_twice") {
-      if (this.moveTwiceActive) return null;
+      if (this.moveTwiceActive) return false;
       this.moveTwiceActive = true;
       this.moveTwicePieceRow = -1;
       this.moveTwicePieceColumn = -1;
       list.splice(index, 1);
-      return type;
+      return true;
     }
     if (type === "shield") {
       const ownKing = this.findKing(this.currentTurn);
-      if (!ownKing || ownKing.hasShield) return null;
+      if (!ownKing || ownKing.hasShield) return false;
       ownKing.hasShield = true;
       list.splice(index, 1);
-      return type;
+      return true;
     }
     if (type === "break_shield") {
-      if (this.breakShieldActive) return null;
+      if (this.breakShieldActive) return false;
       this.breakShieldActive = true;
       list.splice(index, 1);
-      return type;
+      return true;
     }
-    return null;
+    return false;
   }
 
   collectPowerUp(type) {
@@ -718,46 +589,18 @@ class ChessGame {
       }
     }
     if (activeCount >= 2 || emptySquares.length === 0) {
-      return false;
+      return;
     }
     const [row, column] = emptySquares[Math.floor(Math.random() * emptySquares.length)];
     this.boardPowerUps[row][column] = POWERUP_TYPES[Math.floor(Math.random() * POWERUP_TYPES.length)];
-    return true;
   }
 }
 
 function showStartScreen() {
   clearTimers();
   setKeyHandler(null);
-  screenRoot.innerHTML = "";
-  screenRoot.appendChild(createBackground("start_screen/startscreen.png"));
-
-  // Weihnachtsstimmung circular pixel switch in top-left corner of Home screen
-  const xmasBtn = document.createElement("button");
-  xmasBtn.type = "button";
-  xmasBtn.title = "Weihnachtsstimmung (Schnee & Lichterkette)";
-  xmasBtn.className = `xmas-circle-btn${christmasMode ? " active" : ""}`;
-  xmasBtn.innerHTML = `
-    <svg viewBox="0 0 16 16" fill="none">
-      <rect x="7" y="1" width="2" height="14" fill="${christmasMode ? "#fff7cc" : "#b9d4f2"}"/>
-      <rect x="1" y="7" width="14" height="2" fill="${christmasMode ? "#fff7cc" : "#b9d4f2"}"/>
-      <rect x="3" y="3" width="2" height="2" fill="${christmasMode ? "#ffe066" : "#8fb3db"}"/>
-      <rect x="11" y="3" width="2" height="2" fill="${christmasMode ? "#ffe066" : "#8fb3db"}"/>
-      <rect x="3" y="11" width="2" height="2" fill="${christmasMode ? "#ffe066" : "#8fb3db"}"/>
-      <rect x="11" y="11" width="2" height="2" fill="${christmasMode ? "#ffe066" : "#8fb3db"}"/>
-      <rect x="5" y="5" width="2" height="2" fill="${christmasMode ? "#ffffff" : "#dbe9fa"}"/>
-      <rect x="9" y="5" width="2" height="2" fill="${christmasMode ? "#ffffff" : "#dbe9fa"}"/>
-      <rect x="5" y="9" width="2" height="2" fill="${christmasMode ? "#ffffff" : "#dbe9fa"}"/>
-      <rect x="9" y="9" width="2" height="2" fill="${christmasMode ? "#ffffff" : "#dbe9fa"}"/>
-    </svg>
-  `;
-  xmasBtn.addEventListener("click", () => {
-    christmasMode = !christmasMode;
-    pixelFX.setChristmasMode(christmasMode);
-    showStartScreen();
-    showMicroBanner(christmasMode ? "WEIHNACHTSSTIMMUNG AN!" : "WINTERMODUS NORMAL", christmasMode ? "" : "frost");
-  });
-  screenRoot.appendChild(xmasBtn);
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("start_screen/startscreen.png"));
 
   const buttonWidth = 252;
   const buttonHeight = 72;
@@ -774,27 +617,25 @@ function showStartScreen() {
   quitButton.style.left = `${centeredX}px`;
   quitButton.style.top = "485px";
 
-  screenRoot.appendChild(newPartyButton);
-  screenRoot.appendChild(quitButton);
+  stage.appendChild(newPartyButton);
+  stage.appendChild(quitButton);
 }
 
 function showSelectorScreen() {
   clearTimers();
   setKeyHandler(null);
-  screenRoot.innerHTML = "";
-  screenRoot.appendChild(createBackground("selector_screen/selector_screen.png?v=5"));
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("selector_screen/selector_screen.png?v=5"));
 
-  // Top-right circular pixel button: shows the mode you can switch TO
-  // In Open World (Bot) -> shows Privacy padlock; in Privacy (Local) -> shows Open World globe
+  // Top-right circular button: always shows the mode you can switch TO
   const togglePath = vsBot ? "buttons/wood/privacy_mode.png" : "buttons/wood/world_mode.png";
   const modeToggleBtn = createImageButton(togglePath, 72, 72, () => {
     vsBot = !vsBot;
     showSelectorScreen();
   });
-  modeToggleBtn.title = vsBot ? "Switch to Privacy Mode (Local / 2P)" : "Switch to Open World (AI Bot)";
   modeToggleBtn.style.left = `${WINDOW_WIDTH - 96}px`;
   modeToggleBtn.style.top = "24px";
-  screenRoot.appendChild(modeToggleBtn);
+  stage.appendChild(modeToggleBtn);
 
   if (vsBot) {
     const titleWidth = 312;
@@ -860,10 +701,9 @@ function showSelectorScreen() {
     row.appendChild(sliderWrapper);
     row.appendChild(startButton);
 
-    screenRoot.appendChild(titleImg);
-    screenRoot.appendChild(row);
+    stage.appendChild(titleImg);
+    stage.appendChild(row);
   } else {
-    // Privacy mode (against yourself / local 2P): no bot effort level slider
     const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
     const startButton = createImageButton("buttons/wood/wood_start.png", 252, 72, showGameScreen);
 
@@ -873,22 +713,20 @@ function showSelectorScreen() {
     row.style.gap = "24px";
     row.appendChild(backButton);
     row.appendChild(startButton);
-    screenRoot.appendChild(row);
+    stage.appendChild(row);
   }
 }
 
 function showGameScreen() {
   clearTimers();
-  screenRoot.innerHTML = "";
-  screenRoot.appendChild(createBackground("game_screen/game_screen.png"));
+  stage.innerHTML = "";
+  stage.appendChild(createBackground("game_screen/game_screen.png"));
 
   const chessGame = new ChessGame();
   let selectedRow = -1;
   let selectedColumn = -1;
   let legalMoves = [];
-  let lastMove = null;
   let botThinking = false;
-  let introPlaying = true;
 
   const boardLayer = document.createElement("div");
   boardLayer.className = "board-layer";
@@ -905,7 +743,7 @@ function showGameScreen() {
       boardLayer.appendChild(tile);
     }
   }
-  screenRoot.appendChild(boardLayer);
+  stage.appendChild(boardLayer);
 
   const blackPowerUpInv = document.createElement("div");
   blackPowerUpInv.className = "powerup-inventory black-inv";
@@ -917,8 +755,8 @@ function showGameScreen() {
   whitePowerUpInv.style.left = "808px";
   whitePowerUpInv.style.top = "546px";
 
-  screenRoot.appendChild(blackPowerUpInv);
-  screenRoot.appendChild(whitePowerUpInv);
+  stage.appendChild(blackPowerUpInv);
+  stage.appendChild(whitePowerUpInv);
 
   const promotionOverlay = document.createElement("div");
   promotionOverlay.className = "overlay hidden";
@@ -926,7 +764,7 @@ function showGameScreen() {
   const promotionButtonsRow = document.createElement("div");
   promotionButtonsRow.className = "overlay-buttons-row";
   promotionOverlay.appendChild(promotionButtonsRow);
-  screenRoot.appendChild(promotionOverlay);
+  stage.appendChild(promotionOverlay);
 
   const pauseOverlay = document.createElement("div");
   pauseOverlay.className = "overlay hidden";
@@ -941,61 +779,30 @@ function showGameScreen() {
     })
   );
   pauseOverlay.appendChild(pauseButtonsCol);
-  screenRoot.appendChild(pauseOverlay);
+  stage.appendChild(pauseOverlay);
 
   setKeyHandler((event) => {
-    if (event.key === "Escape" && !chessGame.gameOver && !introPlaying) {
+    if (event.key === "Escape" && !chessGame.gameOver && !chessGame.waitingForPromotion) {
       pauseOverlay.classList.toggle("hidden");
     }
   });
-
-  function shakeBoard() {
-    boardLayer.classList.remove("shake");
-    void boardLayer.offsetWidth;
-    boardLayer.classList.add("shake");
-  }
 
   function isLegalDestination(row, column) {
     return legalMoves.some((move) => move[0] === row && move[1] === column);
   }
 
-  function playRealMoveFeedback(toRow, toCol, movedByBlack) {
-    const ev = chessGame.lastEvent || {};
-    const center = tileCenterStage(toRow, toCol);
-
-    // Visual pixel bursts
-    if (ev.shieldBlocked) {
-      pixelFX.burstShield(center.x, center.y);
-      showMicroBanner("SHIELD BLOCKED!", "frost", "powerups/shield.png");
-      shakeBoard();
-    } else if (ev.castled) {
-      pixelFX.burstMove(center.x, center.y);
-      showMicroBanner("CASTLING!");
-    } else if (ev.captured) {
-      pixelFX.burstCapture(center.x, center.y);
-    } else {
-      pixelFX.burstMove(center.x, center.y);
-    }
-
-    if (ev.collectedPowerUp) {
-      pixelFX.burstPowerUp(center.x, center.y);
-      showMicroBanner(`GOT ${POWERUP_LABELS[ev.collectedPowerUp]}`, "", `powerups/${ev.collectedPowerUp}.png`);
-    }
-
-    // Exact YouTube SFX matching each chess event
+  function playMoveSound(movedByBlack) {
     if (chessGame.gameOver) {
       soundEffects.play(chessGame.winner === "draw" ? "stalemate" : "checkmate");
       return;
     }
     if (chessGame.isKingInCheck(chessGame.currentTurn)) {
       soundEffects.play("check");
-      shakeBoard();
-      showMicroBanner("CHECK!", "crimson");
       return;
     }
-    if (ev.castled) {
+    if (chessGame.lastMoveType === "castling") {
       soundEffects.play("castling");
-    } else if (ev.captured || ev.shieldBlocked) {
+    } else if (chessGame.lastMoveType === "capture") {
       soundEffects.play("capture");
     } else {
       soundEffects.play(movedByBlack ? "move_opponent" : "move");
@@ -1007,11 +814,8 @@ function showGameScreen() {
     const choices = ["queen", "rook", "bishop", "knight"];
     for (const pieceType of choices) {
       const btn = createImageButton(`figures/${chessGame.currentTurn}_${pieceType}.png`, 70, 80, () => {
-        const promoCenter = tileCenterStage(chessGame.promotionRow, chessGame.promotionColumn);
         chessGame.promotePawn(pieceType);
         promotionOverlay.classList.add("hidden");
-        pixelFX.burstPromotion(promoCenter.x, promoCenter.y);
-        showMicroBanner("PROMOTED!");
         if (chessGame.gameOver) {
           soundEffects.play(chessGame.winner === "draw" ? "stalemate" : "checkmate");
         } else if (chessGame.isKingInCheck(chessGame.currentTurn)) {
@@ -1029,42 +833,32 @@ function showGameScreen() {
       return;
     }
     botThinking = true;
-    const delay = chessGame.moveTwicePieceRow !== -1 ? 450 : 500;
     botTurnTimeout = setTimeout(() => {
       botTurnTimeout = null;
+      botThinking = false;
       if (chessGame.gameOver || chessGame.currentTurn !== "black") {
-        botThinking = false;
         return;
       }
 
-      const pIdx = ChessBot.pickPowerUpIndex(chessGame, effortLevel);
-      if (pIdx !== -1) {
-        const activated = chessGame.activatePowerUp(pIdx);
-        if (activated) {
-          showMicroBanner(`BOT: ${POWERUP_LABELS[activated]}`, "crimson", `powerups/${activated}.png`);
-          updateBoard();
-        }
+      const powerUpIndex = ChessBot.pickPowerUpIndex(chessGame, effortLevel);
+      if (powerUpIndex !== -1) {
+        chessGame.activatePowerUp(powerUpIndex);
+        updateBoard();
       }
 
       const move = ChessBot.chooseMove(chessGame, effortLevel);
-      botThinking = false;
       if (!move) {
-        updateBoard();
         return;
       }
 
       if (chessGame.makeMove(move.fromRow, move.fromCol, move.toRow, move.toCol)) {
-        lastMove = { fromRow: move.fromRow, fromCol: move.fromCol, toRow: move.toRow, toCol: move.toCol };
         if (chessGame.waitingForPromotion) {
-          const promoCenter = tileCenterStage(chessGame.promotionRow, chessGame.promotionColumn);
           chessGame.promotePawn("queen");
-          pixelFX.burstPromotion(promoCenter.x, promoCenter.y);
-          showMicroBanner("BOT PROMOTED!", "crimson");
         }
-        playRealMoveFeedback(move.toRow, move.toCol, true);
+        playMoveSound(true);
         afterMove();
       }
-    }, delay);
+    }, 450);
   }
 
   function afterMove() {
@@ -1077,28 +871,9 @@ function showGameScreen() {
 
     if (chessGame.gameOver) {
       const result = chessGame.winner === "draw" ? "draw" : chessGame.winner === "black" ? "lose" : "win";
-      pixelFX.burstConfetti(result);
-      if (result === "lose") shakeBoard();
-
-      const titleText = result === "draw" ? "DRAW!" : "CHECKMATE!";
-      const subText =
-        result === "win"
-          ? "WHITE WINS THE MATCH"
-          : result === "lose"
-          ? vsBot
-            ? "CHESSBOT WINS THE MATCH"
-            : "BLACK WINS THE MATCH"
-          : "HONORABLE STALEMATE";
-
       endScreenTimeout = setTimeout(() => {
-        playCinemaCutscene({
-          title: titleText,
-          subtitle: subText,
-          variant: result,
-          durationMs: 1450,
-          onDone: () => showEndScreen(result),
-        });
-      }, 450);
+        showEndScreen(result);
+      }, 800);
       return;
     }
 
@@ -1107,7 +882,6 @@ function showGameScreen() {
 
   function handleTileClick(clickedRow, clickedColumn) {
     if (
-      introPlaying ||
       botThinking ||
       !pauseOverlay.classList.contains("hidden") ||
       !promotionOverlay.classList.contains("hidden") ||
@@ -1120,22 +894,19 @@ function showGameScreen() {
     }
 
     if (selectedRow !== -1 && isLegalDestination(clickedRow, clickedColumn)) {
-      const fromR = selectedRow;
-      const fromC = selectedColumn;
       const movedByBlack = chessGame.currentTurn === "black";
-      if (chessGame.makeMove(fromR, fromC, clickedRow, clickedColumn)) {
-        lastMove = { fromRow: fromR, fromCol: fromC, toRow: clickedRow, toCol: clickedColumn };
+      if (chessGame.makeMove(selectedRow, selectedColumn, clickedRow, clickedColumn)) {
         selectedRow = -1;
         selectedColumn = -1;
         legalMoves = [];
 
         if (chessGame.waitingForPromotion) {
-          soundEffects.play(chessGame.lastEvent && chessGame.lastEvent.captured ? "capture" : movedByBlack ? "move_opponent" : "move");
+          playMoveSound(movedByBlack);
           updateBoard();
           showPromotionChoices();
           return;
         }
-        playRealMoveFeedback(clickedRow, clickedColumn, movedByBlack);
+        playMoveSound(movedByBlack);
         afterMove();
         return;
       }
@@ -1166,7 +937,6 @@ function showGameScreen() {
     list.forEach((type, index) => {
       const btn = createImageButton(`powerups/${type}.png`, 30, 30, () => {
         if (
-          introPlaying ||
           botThinking ||
           lockedForBot ||
           !isCurrent ||
@@ -1176,10 +946,7 @@ function showGameScreen() {
         ) {
           return;
         }
-        const activated = chessGame.activatePowerUp(index);
-        if (activated) {
-          pixelFX.burstPowerUp(WINDOW_WIDTH / 2, WINDOW_HEIGHT / 2);
-          showMicroBanner(POWERUP_LABELS[activated], "", `powerups/${activated}.png`);
+        if (chessGame.activatePowerUp(index)) {
           if (selectedRow !== -1) {
             legalMoves = chessGame.getLegalMoves(selectedRow, selectedColumn);
           }
@@ -1209,16 +976,6 @@ function showGameScreen() {
         tileImg.className = "tile-bg";
         tileImg.alt = "";
         tile.appendChild(tileImg);
-
-        if (
-          lastMove &&
-          ((lastMove.fromRow === row && lastMove.fromCol === column) ||
-            (lastMove.toRow === row && lastMove.toCol === column))
-        ) {
-          const lm = document.createElement("div");
-          lm.className = "last-move-highlight";
-          tile.appendChild(lm);
-        }
 
         const piece = chessGame.board[row][column];
         const boardPowerUp = chessGame.boardPowerUps[row][column];
@@ -1278,24 +1035,13 @@ function showGameScreen() {
   }
 
   updateBoard();
-
-  // Play real Chess.com Game Start SFX & show match intro cutscene
   soundEffects.play("game_start");
-  playCinemaCutscene({
-    title: "OVERCLOCKED CHESS",
-    subtitle: vsBot ? `OPEN WORLD · BOT ${ELO_BY_LEVEL[effortLevel]} ELO` : "PRIVACY MODE · LOCAL MATCH",
-    durationMs: 1350,
-    onDone: () => {
-      introPlaying = false;
-      showMicroBanner(vsBot ? "YOUR MOVE!" : "WHITE TO MOVE!");
-    },
-  });
 }
 
 function showEndScreen(result) {
   clearTimers();
   setKeyHandler(null);
-  screenRoot.innerHTML = "";
+  stage.innerHTML = "";
 
   let bgPath = "win_screen/win_screen.png";
   let prefix = "buttons/wood/wood_";
@@ -1307,7 +1053,7 @@ function showEndScreen(result) {
     prefix = "buttons/wood/wood_";
   }
 
-  screenRoot.appendChild(createBackground(bgPath));
+  stage.appendChild(createBackground(bgPath));
 
   const buttonWidth = 186;
   const buttonHeight = 56;
@@ -1327,7 +1073,7 @@ function showEndScreen(result) {
   );
   row.appendChild(createImageButton(`${prefix}home.png`, buttonWidth, buttonHeight, showStartScreen));
 
-  screenRoot.appendChild(row);
+  stage.appendChild(row);
 }
 
 [
@@ -1355,5 +1101,4 @@ function showEndScreen(result) {
   img.src = src;
 });
 
-renderGlobalAudioHud();
 showStartScreen();
