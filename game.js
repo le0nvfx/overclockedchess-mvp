@@ -705,7 +705,7 @@ function showSelectorScreen() {
     stage.appendChild(row);
   } else {
     const backButton = createImageButton("buttons/wood/wood_arrow_left.png", 94, 94, showStartScreen);
-    const startButton = createImageButton("buttons/wood/wood_start.png", 252, 72, showGameScreen);
+    const startButton = createImageButton("buttons/wood/wood_arrow_right.png", 94, 94, showGameScreen);
 
     const row = document.createElement("div");
     row.className = "centered-row";
